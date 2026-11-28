@@ -12,7 +12,7 @@ plugins {
 java { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 
-val appVersion = "0.4.0"
+val appVersion = "0.4.3"
 
 dependencies {
     implementation(project(":core"))
@@ -42,17 +42,18 @@ compose.desktop {
             licenseFile.set(rootProject.file("LICENSE"))
             // java.net.http and jdk.unsupported are used by OkHttp/NewPipe and Lavaplayer; java.sql by Lavaplayer's deps.
             modules("java.net.http", "jdk.unsupported", "java.sql", "java.naming", "java.management", "jdk.crypto.ec")
-            linux { packageName = "rift-solo"; shortcut = true; menuGroup = "AudioVideo" }
-            windows { menu = true; shortcut = true; dirChooser = true; upgradeUuid = "8c0f3f3a-2e8b-4f0e-9b1e-5d7a3b9f6c21" }
-            macOS { bundleID = "com.nopethedev.riftsolo" }
+            linux { packageName = "rift-solo"; shortcut = true; menuGroup = "AudioVideo"; iconFile.set(project.file("icons/icon.png")) }
+            windows { menu = true; shortcut = true; dirChooser = true; upgradeUuid = "8c0f3f3a-2e8b-4f0e-9b1e-5d7a3b9f6c21"; iconFile.set(project.file("icons/icon.ico")) }
+            macOS { bundleID = "com.nopethedev.riftsolo"; iconFile.set(project.file("icons/icon.icns")) }
         }
         buildTypes.release.proguard { isEnabled.set(false) }
     }
 }
 
 tasks.named<ProcessResources>("processResources") {
-    // Discord application id for Rich Presence: -PdiscordAppId=... or the DISCORD_APP_ID env (CI secret).
-    val discordAppId = (findProperty("discordAppId") as String?) ?: System.getenv("DISCORD_APP_ID") ?: ""
+    // Discord application id for Rich Presence (the "Rift Solo" app); -PdiscordAppId=... or DISCORD_APP_ID override it.
+    val discordAppId = listOf(findProperty("discordAppId") as String?, System.getenv("DISCORD_APP_ID"))
+        .firstOrNull { !it.isNullOrBlank() } ?: "1574476128092168213"
     inputs.property("discordAppId", discordAppId)
     filesMatching("rift-solo.properties") { expand("version" to appVersion, "discordAppId" to discordAppId) }
 }

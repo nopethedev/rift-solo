@@ -83,7 +83,7 @@ class DesktopState(dataDir: File = AppDirs.data) {
     val lyricsService = LyricsService(lavalink, cache)
     val sync = SyncManager(accounts, library, server, device = "Rift Solo desktop (${System.getProperty("os.name")})")
     val player = DesktopPlayer(engines, library, scope, initialVolume = settingsStore.volume)
-    val discord = DiscordPresence(scope) { System.getenv("RIFT_DISCORD_APP_ID") ?: BuildInfo.discordAppId }
+    val discord = DiscordPresence(scope) { System.getenv("RIFT_DISCORD_APP_ID")?.takeIf { it.isNotBlank() } ?: BuildInfo.discordAppId }
 
     private val _taste = MutableStateFlow(TasteProfile())
     val taste = _taste.asStateFlow()

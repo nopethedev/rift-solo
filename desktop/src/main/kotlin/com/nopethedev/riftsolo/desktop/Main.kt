@@ -1,5 +1,6 @@
 package com.nopethedev.riftsolo.desktop
 
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
@@ -16,6 +17,7 @@ fun main() {
         Window(
             onCloseRequest = { runCatching { state.shutdown() }; exitApplication() },
             title = "Rift Solo",
+            icon = painterResource("icon.png"),
             state = rememberWindowState(size = DpSize(1280.dp, 820.dp)),
         ) {
             window.minimumSize = java.awt.Dimension(980, 640)
