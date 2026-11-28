@@ -30,7 +30,7 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Lyrics
-import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.ViewSidebar
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Pause
@@ -89,7 +89,7 @@ fun App(app: DesktopState) {
     val consent by app.consent.collectAsState()
     val auth by app.auth.collectAsState()
     val panel by app.nowPlayingPanel.collectAsState()
-    val fullscreen by app.fullscreen.collectAsState()
+    val expanded by app.expanded.collectAsState()
     val clipboard = LocalClipboardManager.current
     var addTo by remember { mutableStateOf<Track?>(null) }
     var newPlaylist by remember { mutableStateOf(false) }
@@ -118,7 +118,7 @@ fun App(app: DesktopState) {
     } }
 
     RiftTheme {
-        if (fullscreen) FullscreenPlayer(app, player.current?.id in likedIds)
+        if (expanded) FullscreenPlayer(app, player.current?.id in likedIds)
         else Column(Modifier.fillMaxSize().background(Rift.Side)) {
             Row(Modifier.weight(1f).fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Sidebar(app, screen, library.playlists, onNew = { newPlaylist = true }, onImport = { importing = true })
@@ -465,7 +465,7 @@ private fun PlayerBar(app: DesktopState, likedIds: Set<String>, menu: TrackMenuB
             IconButton(app::toggleLyrics, enabled = t != null) { Icon(Icons.Rounded.Lyrics, "Lyrics", tint = if (lyrics.open) Rift.AccentLight else Rift.Muted) }
             Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, tint = Rift.Muted)
             ThinSlider(s.volume / 100f, { app.setVolume((it * 100).toInt()) }, Modifier.width(110.dp))
-            IconButton(app::toggleFullscreen, enabled = t != null) { Icon(Icons.Rounded.Fullscreen, "Full screen", tint = Rift.Muted) }
+            IconButton(app::toggleExpanded, enabled = t != null) { Icon(Icons.Rounded.OpenInFull, "Expand: lyrics and song", tint = Rift.Muted, modifier = Modifier.size(20.dp)) }
         }
     }
 }

@@ -32,6 +32,8 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.OpenInFull
+import androidx.compose.material.icons.rounded.CloseFullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Pause
@@ -111,7 +113,7 @@ fun LyricsMain(app: DesktopState) {
     val l by app.lyrics.collectAsState()
     Box(Modifier.fillMaxSize().background(coverColor(app))) {
         LyricsLines(app, l, 30.sp, Modifier.fillMaxSize(), PaddingValues(horizontal = 48.dp, vertical = 40.dp))
-        IconButton(app::toggleFullscreen, Modifier.align(Alignment.TopEnd).padding(12.dp)) { Icon(Icons.Rounded.Fullscreen, "Full screen") }
+        IconButton(app::toggleExpanded, Modifier.align(Alignment.TopEnd).padding(12.dp)) { Icon(Icons.Rounded.OpenInFull, "Expand") }
     }
 }
 
@@ -174,7 +176,7 @@ private fun LyricsPreview(app: DesktopState, l: LyricsState, tint: Color) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(tint).clickable(onClick = app::toggleLyrics).padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Lyrics preview", Modifier.weight(1f), fontWeight = FontWeight.Bold)
-            IconButton(app::toggleFullscreen, Modifier.size(28.dp)) { Icon(Icons.Rounded.Fullscreen, "Full screen", Modifier.size(20.dp)) }
+            IconButton(app::toggleExpanded, Modifier.size(28.dp)) { Icon(Icons.Rounded.OpenInFull, "Expand", Modifier.size(18.dp)) }
         }
         Spacer(Modifier.height(10.dp))
         if (ly == null) { Text("…", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold); return@Column }
@@ -188,7 +190,7 @@ private fun LyricsPreview(app: DesktopState, l: LyricsState, tint: Color) {
     }
 }
 
-/** Full screen: real-time lyrics on the left, the song (cover, title, time, controls) on the right. Esc leaves. */
+/** Expanded view (and full screen): real-time lyrics on the left, the song (cover, title, time, controls) on the right. Esc leaves. */
 @Composable
 fun FullscreenPlayer(app: DesktopState, liked: Boolean) {
     val s by app.player.state.collectAsState()
@@ -248,7 +250,11 @@ fun FullscreenPlayer(app: DesktopState, liked: Boolean) {
         Row(Modifier.align(Alignment.TopStart).fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(if (s.context.isNotBlank()) "PLAYING FROM  ·  ${s.context}" else "RIFT SOLO", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge,
                 color = Color.White.copy(alpha = 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            IconButton(app::toggleFullscreen) { Icon(Icons.Rounded.FullscreenExit, "Exit full screen", Modifier.size(28.dp)) }
+            val fs by app.fullscreen.collectAsState()
+            Row(Modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.35f)), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(app::toggleFullscreen) { Icon(if (fs) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen, if (fs) "Exit full screen" else "Full screen", Modifier.size(26.dp)) }
+                IconButton(app::toggleExpanded) { Icon(Icons.Rounded.CloseFullscreen, "Back to the app (Esc)", Modifier.size(22.dp)) }
+            }
         }
     }
 }

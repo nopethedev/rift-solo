@@ -56,14 +56,19 @@ class LibraryStore(dir: File, private val scope: CoroutineScope) {
     private fun now() = System.currentTimeMillis()
     private fun Library.mark(vararg keys: String): Library { val t = now(); return copy(changes = changes + keys.map { it to t }) }
 
+    private val writeLock = Any()
+    @Volatile private var written: Library? = null
+
     private fun change(block: (Library) -> Library) {
         _library.update(block)
+        scope.launch(Dispatchers.IO) { flush() }
+    }
+
+    /** Writes the library now if it changed since the last write (also called when the app closes). One writer at a time. */
+    fun flush() = synchronized(writeLock) {
         val snapshot = _library.value
-        scope.launch(Dispatchers.IO) {
-            val tmp = File(file.parentFile, "library.json.tmp")
-            tmp.writeText(json.encodeToString(Library.serializer(), snapshot))
-            tmp.renameTo(file)
-        }
+        if (snapshot === written) return@synchronized
+        runCatching { AtomicFile.write(file, json.encodeToString(Library.serializer(), snapshot)) }.onSuccess { written = snapshot }
     }
 
     fun isLiked(id: String) = _library.value.liked.any { it.id == id }

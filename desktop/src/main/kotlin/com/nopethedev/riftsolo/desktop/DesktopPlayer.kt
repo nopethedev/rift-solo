@@ -165,6 +165,12 @@ class DesktopPlayer(
         _state.update { it.copy(queue = it.queue + t) }
     }
 
+    /** Puts back the queue from last time, paused at [positionMs]; play resumes it from there. */
+    fun restore(queue: List<Track>, index: Int, positionMs: Long, context: String) {
+        if (index !in queue.indices) return
+        _state.update { it.copy(queue = queue, index = index, positionMs = positionMs, durationMs = queue[index].durationSec * 1000L, isPlaying = false, context = context) }
+    }
+
     /** Shows [queue] as if playing, without loading audio (screenshots). */
     internal fun preview(queue: List<Track>, index: Int, positionMs: Long, context: String) {
         _state.update { it.copy(queue = queue, index = index, positionMs = positionMs, durationMs = queue[index].durationSec * 1000L, isPlaying = true, context = context) }

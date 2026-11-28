@@ -2,6 +2,7 @@ package com.nopethedev.riftsolo.desktop
 
 import com.nopethedev.riftsolo.core.EngineChoice
 import com.nopethedev.riftsolo.core.SourceProvider
+import com.nopethedev.riftsolo.core.data.AtomicFile
 import com.nopethedev.riftsolo.core.data.Settings
 import com.nopethedev.riftsolo.core.engine.LavalinkNode
 import com.nopethedev.riftsolo.core.engine.LavalinkPresets
@@ -72,9 +73,26 @@ class DesktopSettingsStore(dir: File) {
     val nowPlayingPanel get() = saved.nowPlayingPanel
     fun setNowPlayingPanel(on: Boolean) { saved = saved.copy(nowPlayingPanel = on); write() }
 
-    private fun write() = runCatching {
-        val tmp = File(file.parentFile, "settings.json.tmp")
-        tmp.writeText(json.encodeToString(Saved.serializer(), saved))
-        if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
-    }
+    private fun write() = synchronized(this) { runCatching { AtomicFile.write(file, json.encodeToString(Saved.serializer(), saved)) } }
+}
+
+/** What was playing and how the window looked when the app closed, restored on the next start. */
+@Serializable
+data class Session(
+    val queue: List<com.nopethedev.riftsolo.core.Track> = emptyList(),
+    val index: Int = -1,
+    val positionMs: Long = 0,
+    val context: String = "",
+    val width: Int = 1280,
+    val height: Int = 820,
+    val x: Int? = null,
+    val y: Int? = null,
+    val maximized: Boolean = false,
+)
+
+class SessionStore(dir: File) {
+    private val file = File(dir, "session.json")
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    fun load(): Session = runCatching { json.decodeFromString(Session.serializer(), file.readText()) }.getOrDefault(Session())
+    fun save(s: Session) = runCatching { AtomicFile.write(file, json.encodeToString(Session.serializer(), s)) }
 }

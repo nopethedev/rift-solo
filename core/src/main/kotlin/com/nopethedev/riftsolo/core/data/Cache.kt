@@ -73,11 +73,7 @@ class Cache(root: File, private val clock: () -> Long = System::currentTimeMilli
         if (share && r != null && ns in SHARED) bg.launch { runCatching { r.put(ns, key, st.value, expiresAt) } }
         synchronized(memory) { memory["$ns/$key"] = st }
         runCatching {
-            val f = file(ns, key)
-            f.parentFile?.mkdirs()
-            val tmp = File(f.parentFile, f.name + ".tmp")
-            tmp.writeText(json.encodeToString(Stored.serializer(), st))
-            tmp.renameTo(f)
+            AtomicFile.write(file(ns, key), json.encodeToString(Stored.serializer(), st))
         }
         Unit
     }

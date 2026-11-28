@@ -85,6 +85,12 @@ class DesktopState(dataDir: File = AppDirs.data) {
     val player = DesktopPlayer(engines, library, scope, initialVolume = settingsStore.volume)
     val discord = DiscordPresence(scope) { System.getenv("RIFT_DISCORD_APP_ID")?.takeIf { it.isNotBlank() } ?: BuildInfo.discordAppId }
 
+    // Last queue and window (see saveSession).
+    val sessionStore = SessionStore(dataDir)
+    val session = sessionStore.load()
+    /** Set by the window so it's saved with the queue. */
+    @Volatile var windowInfo: Session = session
+
     private val _taste = MutableStateFlow(TasteProfile())
     val taste = _taste.asStateFlow()
     val screen = MutableStateFlow<Screen>(Screen.Home)
@@ -116,6 +122,7 @@ class DesktopState(dataDir: File = AppDirs.data) {
         // Lyrics and the cover colour follow the song (the now playing panel previews the lyrics).
         scope.launch { player.state.map { it.current }.distinctUntilChanged().collect { t -> if (t != null) { loadLyrics(t); loadColor(t) } } }
         scope.launch { settings.map { it.lyricsSource }.distinctUntilChanged().drop(1).collect { player.state.value.current?.let(::loadLyrics) } }
+        player.restore(session.queue, session.index, session.positionMs, session.context)
         loadHome()
     }
 
@@ -257,8 +264,18 @@ class DesktopState(dataDir: File = AppDirs.data) {
     // ---- now playing: side panel, full screen, cover colour ----
     val nowPlayingPanel = MutableStateFlow(settingsStore.nowPlayingPanel)
     fun toggleNowPlaying() { val on = !nowPlayingPanel.value; nowPlayingPanel.value = on; settingsStore.setNowPlayingPanel(on) }
+    /** The big lyrics + song view, filling the app's window (which keeps its title bar). */
+    val expanded = MutableStateFlow(false)
+    /** The window itself in full screen (only from the expanded view). */
     val fullscreen = MutableStateFlow(false)
-    fun toggleFullscreen() { fullscreen.value = !fullscreen.value }
+    fun toggleExpanded() { val on = !expanded.value; expanded.value = on; if (!on) fullscreen.value = false }
+    fun toggleFullscreen() { val on = !fullscreen.value; fullscreen.value = on; if (on) expanded.value = true }
+    /** Esc: out of full screen first, then out of the expanded view. */
+    fun escape(): Boolean = when {
+        fullscreen.value -> { fullscreen.value = false; true }
+        expanded.value -> { expanded.value = false; true }
+        else -> false
+    }
     /** ARGB of the current cover's main colour (darkened), for the lyrics card and full screen backdrop. */
     val coverColor = MutableStateFlow<Int?>(null)
     private val coverColors = HashMap<String, Int?>()
@@ -311,7 +328,26 @@ class DesktopState(dataDir: File = AppDirs.data) {
 
     fun updateSettings(block: (Settings) -> Settings) = settingsStore.update(block)
 
-    fun shutdown() { discord.clear(); Thread.sleep(400); discord.close(); player.shutdown() }
+    // ---- session: last queue and window, kept between restarts ----
+
+    fun saveSession() {
+        val p = player.state.value
+        // Keep the queue around the current song, so the file stays small.
+        val from = (p.index - 100).coerceAtLeast(0)
+        val q = p.queue.subList(from, (p.index + 200).coerceAtMost(p.queue.size).coerceAtLeast(from))
+        sessionStore.save(windowInfo.copy(queue = q, index = if (p.index >= 0) p.index - from else -1, positionMs = p.positionMs, context = p.context))
+    }
+
+    private var shutDown = false
+    fun shutdown() = synchronized(this) {
+        if (shutDown) return
+        shutDown = true
+        runCatching { saveSession() }
+        runCatching { discord.clear(); Thread.sleep(400); discord.close() }
+        runCatching { player.shutdown() }
+        // Saves that were still queued (the last listen, a like a second ago) are written before the app exits.
+        library.flush()
+    }
 
     companion object {
         fun cleanArtist(a: String) = a.replace(Regex("\\s*-\\s*Topic$", RegexOption.IGNORE_CASE), "").trim()

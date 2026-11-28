@@ -17,6 +17,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.jetbrains.skia.EncodedImageFormat
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -117,6 +118,38 @@ class DesktopTest {
         assertEquals(42, again.volume)
     }
 
+    @Test fun `everything is still there after closing and reopening`() {
+        val dir = Files.createTempDirectory("restart").toFile()
+        val first = DesktopState(dir)
+        val tracks = (0 until 5).map(::track)
+        // Several saves in a row: each one must replace the file (File.renameTo couldn't on Windows).
+        tracks.forEach { first.library.toggleLike(it) }
+        first.library.createPlaylist("Night drive")
+        first.accounts.update { it.copy(serverUrl = "https://rift.example", email = "sam@example.com", token = "t1") }
+        first.accounts.update { it.copy(token = "t2", name = "Sam") }
+        first.updateSettings { it.copy(name = "Sam", lyricsSource = "lrclib") }
+        first.player.restore(tracks, 2, 61_000, "Liked Songs")
+        first.windowInfo = first.windowInfo.copy(width = 1500, height = 900, maximized = true)
+        first.shutdown()
+
+        val again = DesktopState(dir)
+        assertEquals(5, again.library.library.value.liked.size)
+        assertEquals("Night drive", again.library.library.value.playlists.single().name)
+        assertTrue(again.accounts.account.value.signedIn)
+        assertEquals("t2", again.accounts.account.value.token)
+        assertEquals("Sam", again.accounts.account.value.name)
+        assertEquals("lrclib", again.settings.value.lyricsSource)
+        val p = again.player.state.value
+        assertEquals(tracks[2].id, p.current?.id)
+        assertEquals(61_000, p.positionMs)
+        assertEquals("Liked Songs", p.context)
+        assertFalse(p.isPlaying)
+        assertEquals(1500, again.session.width)
+        assertTrue(again.session.maximized)
+        assertTrue(dir.listFiles()!!.none { it.name.endsWith(".tmp") })
+        again.shutdown()
+    }
+
     /** Renders the desktop UI off-screen (no window needed) to build/desktop-*.png. */
     @Test fun `renders the desktop app`() {
         val dir = Files.createTempDirectory("app").toFile()
@@ -155,9 +188,14 @@ class DesktopTest {
         state.toggleLyrics()
         shot("lyrics")
         state.toggleLyrics()
-        state.toggleFullscreen()
+        state.toggleExpanded()
         shot("fullscreen")
+        // Esc: out of window full screen first, then out of the expanded view.
         state.toggleFullscreen()
+        assertTrue(state.expanded.value && state.fullscreen.value)
+        assertTrue(state.escape()); assertTrue(state.expanded.value); assertFalse(state.fullscreen.value)
+        assertTrue(state.escape()); assertFalse(state.expanded.value)
+        assertFalse(state.escape())
         assertTrue(File(out, "desktop-home.png").length() > 10_000)
     }
 }

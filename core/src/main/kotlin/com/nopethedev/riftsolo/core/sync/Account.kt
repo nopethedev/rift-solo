@@ -37,10 +37,6 @@ class AccountStore(dir: File) {
 
     fun update(block: (Account) -> Account) {
         _account.update(block)
-        runCatching {
-            val tmp = File(file.parentFile, "account.json.tmp")
-            tmp.writeText(json.encodeToString(Account.serializer(), _account.value))
-            tmp.renameTo(file)
-        }
+        synchronized(this) { runCatching { com.nopethedev.riftsolo.core.data.AtomicFile.write(file, json.encodeToString(Account.serializer(), _account.value)) } }
     }
 }

@@ -63,6 +63,10 @@ jobs:
         # The UI render and audio tests need a desktop-like environment; Linux has it headless.
         if: runner.os == 'Linux'
         run: ./gradlew --no-daemon :desktop:test
+      - name: Test saving on Windows (files are replaced differently there)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: ./gradlew --no-daemon :desktop:test --tests '*closing and reopening*'
       - name: Package
         run: ./gradlew --no-daemon :desktop:packageDistributionForCurrentOS
       - name: Collect installers
