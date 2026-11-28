@@ -59,7 +59,7 @@ class DesktopPlayer(
         // Position ticker for the UI and Discord.
         scope.launch {
             while (isActive) {
-                delay(500)
+                delay(250)
                 val p = audio.positionMs
                 val d = audio.durationMs
                 _state.update { s -> if (s.loading) s else s.copy(positionMs = p, durationMs = if (d > 0) d else s.durationMs, isPlaying = audio.playing) }
@@ -111,7 +111,9 @@ class DesktopPlayer(
     fun toggle() {
         val s = _state.value
         if (s.current == null) return
-        if (audio.durationMs == 0L && !s.loading) { load(s.current!!, s.positionMs); return }
+        if (s.loading) return
+        // Nothing loaded (ended, failed, or after a restart): start it again from where it was.
+        if (!audio.hasTrack) { load(s.current!!, s.positionMs); return }
         audio.paused = !audio.paused
         _state.update { it.copy(isPlaying = !audio.paused) }
     }

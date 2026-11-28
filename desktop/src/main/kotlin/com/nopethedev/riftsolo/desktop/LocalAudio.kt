@@ -1,6 +1,7 @@
 package com.nopethedev.riftsolo.desktop
 
 import com.sedmelluq.discord.lavaplayer.container.MediaContainerRegistry
+import com.sedmelluq.discord.lavaplayer.format.AudioDataFormatTools
 import com.sedmelluq.discord.lavaplayer.format.AudioPlayerInputStream
 import com.sedmelluq.discord.lavaplayer.format.StandardAudioDataFormats
 import com.sedmelluq.discord.lavaplayer.player.AudioLoadResultHandler
@@ -13,6 +14,7 @@ import com.sedmelluq.discord.lavaplayer.tools.FriendlyException
 import com.sedmelluq.discord.lavaplayer.track.AudioPlaylist
 import com.sedmelluq.discord.lavaplayer.track.AudioTrack
 import com.sedmelluq.discord.lavaplayer.track.AudioTrackEndReason
+import com.sedmelluq.discord.lavaplayer.track.playback.AudioFrame
 import kotlinx.coroutines.suspendCancellableCoroutine
 import javax.sound.sampled.AudioSystem
 import javax.sound.sampled.DataLine
@@ -45,24 +47,32 @@ class LocalAudio(output: Boolean = true) {
             }
             override fun onTrackException(p: AudioPlayer, track: AudioTrack, e: FriendlyException) { onEnded?.invoke(false, e.message) }
         })
-        // One output line for the whole session; it carries silence while nothing plays.
+        // One output line for the whole session; it carries silence while nothing plays (or while paused).
+        // Frames are pulled with provide() and no timeout: Lavaplayer only honours pause that way (with a timeout,
+        // as AudioPlayerInputStream does, a paused player keeps handing out audio).
         if (output) Thread({
             try {
-                val stream = AudioPlayerInputStream.createStream(player, manager.configuration.outputFormat, 10_000L, true)
-                val line = AudioSystem.getLine(DataLine.Info(SourceDataLine::class.java, stream.format)) as SourceDataLine
-                line.open(stream.format)
-                line.start()
-                val buf = ByteArray(StandardAudioDataFormats.COMMON_PCM_S16_BE.maximumChunkSize())
+                val format = AudioDataFormatTools.toAudioFormat(manager.configuration.outputFormat)
+                val l = AudioSystem.getLine(DataLine.Info(SourceDataLine::class.java, format)) as SourceDataLine
+                // ~120 ms of buffer: enough to ride out hiccups, small enough that pause and seek feel instant.
+                l.open(format, (format.frameSize * format.frameRate * 0.12f).toInt() / format.frameSize * format.frameSize)
+                l.start()
+                line = l
+                val silence = ByteArray(StandardAudioDataFormats.COMMON_PCM_S16_BE.maximumChunkSize())
                 while (true) {
-                    val n = stream.read(buf)
-                    if (n < 0) break
-                    line.write(buf, 0, n)
+                    val f = frame()
+                    if (f != null) l.write(f.data, 0, f.dataLength) else l.write(silence, 0, silence.size)
                 }
             } catch (e: Throwable) {
                 outputError = "No sound output: ${e.message ?: e.javaClass.simpleName}"
             }
         }, "rift-audio-out").apply { isDaemon = true; start() }
     }
+
+    @Volatile private var line: SourceDataLine? = null
+
+    /** The next 20 ms of decoded audio, or null while paused, stopped or still buffering. */
+    fun frame(): AudioFrame? = player.provide()
 
     /** Opens [url] and starts it at [startMs]. Throws if Lavaplayer can't read it. */
     suspend fun play(url: String, startMs: Long = 0) {
@@ -86,13 +96,14 @@ class LocalAudio(output: Boolean = true) {
 
     var paused: Boolean
         get() = player.isPaused
-        set(v) { player.isPaused = v }
+        set(v) { player.isPaused = v; if (v) line?.flush() }
 
+    val hasTrack get() = player.playingTrack != null
     val playing get() = player.playingTrack != null && !player.isPaused
     val positionMs get() = player.playingTrack?.position ?: 0L
     val durationMs get() = player.playingTrack?.duration?.takeIf { it != Long.MAX_VALUE } ?: 0L
-    fun seek(ms: Long) { player.playingTrack?.let { if (it.isSeekable) it.position = ms } }
-    fun stop() = player.stopTrack()
+    fun seek(ms: Long) { player.playingTrack?.let { if (it.isSeekable) { it.position = ms; line?.flush() } } }
+    fun stop() { player.stopTrack(); line?.flush() }
     /** 0..100. */
     var volume: Int
         get() = player.volume

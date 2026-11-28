@@ -93,6 +93,16 @@ class DesktopTest {
             assertEquals("$name ($ended)", buf.size, read)
             assertTrue("$name decoded to silence", buf.any { it.toInt() != 0 })
             assertTrue(name, audio.durationMs in 2_800..3_300)
+            // Pause really stops the sound: the output loop gets no audio until it resumes.
+            audio.paused = true
+            val at = audio.positionMs
+            repeat(20) { assertEquals("$name paused", null, audio.frame()) }
+            Thread.sleep(300)
+            assertEquals("$name position while paused", at, audio.positionMs)
+            audio.paused = false
+            var resumed = false
+            repeat(100) { if (!resumed) { if (audio.frame() != null) resumed = true else Thread.sleep(20) } }
+            assertTrue("$name resumes", resumed)
             audio.stop()
         }
         audio.shutdown(); http.stop(0)
