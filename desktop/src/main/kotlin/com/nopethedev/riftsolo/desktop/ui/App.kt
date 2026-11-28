@@ -30,6 +30,8 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.ViewSidebar
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -86,6 +88,8 @@ fun App(app: DesktopState) {
     val lyrics by app.lyrics.collectAsState()
     val consent by app.consent.collectAsState()
     val auth by app.auth.collectAsState()
+    val panel by app.nowPlayingPanel.collectAsState()
+    val fullscreen by app.fullscreen.collectAsState()
     val clipboard = LocalClipboardManager.current
     var addTo by remember { mutableStateOf<Track?>(null) }
     var newPlaylist by remember { mutableStateOf(false) }
@@ -114,12 +118,14 @@ fun App(app: DesktopState) {
     } }
 
     RiftTheme {
-        Column(Modifier.fillMaxSize().background(Rift.Side)) {
+        if (fullscreen) FullscreenPlayer(app, player.current?.id in likedIds)
+        else Column(Modifier.fillMaxSize().background(Rift.Side)) {
             Row(Modifier.weight(1f).fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Sidebar(app, screen, library.playlists, onNew = { newPlaylist = true }, onImport = { importing = true })
                 Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(10.dp)).background(Rift.Bg)) {
                     val ctx = Ctx(app, player.current?.id, likedIds, menu)
-                    when (val s = screen) {
+                    if (lyrics.open && player.current != null) LyricsMain(app)
+                    else when (val s = screen) {
                         Screen.Home -> HomeView(ctx)
                         Screen.Search -> SearchView(ctx)
                         Screen.Liked -> CollectionView(ctx, "Liked Songs", "${library.liked.size} songs", library.liked, null, key = "liked")
@@ -133,7 +139,7 @@ fun App(app: DesktopState) {
                         Screen.Settings -> SettingsView(app)
                     }
                 }
-                if (lyrics.open && player.current != null) LyricsView(app, Modifier.width(340.dp).fillMaxHeight().clip(RoundedCornerShape(10.dp)).background(Brush.verticalGradient(listOf(Color(0xFF3B2470), Rift.Bg))))
+                if (panel && player.current != null) NowPlayingPanel(app, player.current?.id in likedIds, menu(null), Modifier.width(340.dp).fillMaxHeight().clip(RoundedCornerShape(10.dp)).background(Rift.Bg))
             }
             PlayerBar(app, likedIds, menu(null))
         }
@@ -248,7 +254,7 @@ private fun HomeView(c: Ctx) {
 private fun TrackShelf(c: Ctx, title: String, subtitle: String, tracks: List<Track>) {
     SectionTitle(title, subtitle)
     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        itemsIndexed(tracks, key = { _, t -> title + t.id }) { i, t -> Card(t.title, t.artist, t.id, t.artworkUrl, { c.app.play(tracks, i) }, onMore = { c.menu(null)(t) }) }
+        itemsIndexed(tracks, key = { _, t -> title + t.id }) { i, t -> Card(t.title, t.artist, t.id, t.artworkUrl, { c.app.play(tracks, i, title) }, onMore = { c.menu(null)(t) }) }
     }
 }
 
@@ -296,7 +302,7 @@ private fun SearchView(c: Ctx) {
             }
             else -> LazyColumn(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)) {
                 itemsIndexed(s.results, key = { _, t -> t.id }) { i, t ->
-                    TrackRow(t, i + 1, t.id == c.playingId, t.id in c.likedIds, { c.app.play(s.results, i) }, { c.app.like(t) }, c.menu(null), onArtist = { c.app.openArtist(t.artist) })
+                    TrackRow(t, i + 1, t.id == c.playingId, t.id in c.likedIds, { c.app.play(s.results, i, "Search: ${s.query}") }, { c.app.like(t) }, c.menu(null), onArtist = { c.app.openArtist(t.artist) })
                 }
             }
         }
@@ -319,11 +325,11 @@ private fun Header(title: String, subtitle: String, image: String?, seed: String
 }
 
 @Composable
-private fun PlayAll(c: Ctx, tracks: List<Track>) {
-    FilledIconButton({ if (tracks.isNotEmpty()) c.app.play(tracks, 0) }, Modifier.size(52.dp), enabled = tracks.isNotEmpty(), colors = IconButtonDefaults.filledIconButtonColors(containerColor = Rift.Accent)) {
+private fun PlayAll(c: Ctx, tracks: List<Track>, context: String) {
+    FilledIconButton({ if (tracks.isNotEmpty()) c.app.play(tracks, 0, context) }, Modifier.size(52.dp), enabled = tracks.isNotEmpty(), colors = IconButtonDefaults.filledIconButtonColors(containerColor = Rift.Accent)) {
         Icon(Icons.Rounded.PlayArrow, "Play", Modifier.size(30.dp), tint = Color.White)
     }
-    IconButton({ if (tracks.isNotEmpty()) c.app.play(tracks.shuffled(), 0) }, enabled = tracks.isNotEmpty()) { Icon(Icons.Rounded.Shuffle, "Shuffle") }
+    IconButton({ if (tracks.isNotEmpty()) c.app.play(tracks.shuffled(), 0, context) }, enabled = tracks.isNotEmpty()) { Icon(Icons.Rounded.Shuffle, "Shuffle") }
 }
 
 @Composable
@@ -334,19 +340,19 @@ private fun CollectionView(c: Ctx, title: String, subtitle: String, tracks: List
         item { TopBar(c.app) }
         item {
             Header(title, subtitle, art ?: tracks.firstOrNull()?.artworkUrl, title, false, if (playlistId != null) "Playlist" else "Collection") {
-                PlayAll(c, tracks)
+                PlayAll(c, tracks, title)
                 if (onDelete != null) TextButton(onDelete) { Text("Delete playlist", color = Rift.Danger) }
             }
         }
         itemsIndexed(tracks, key = { _, t -> t.id }) { i, t ->
-            Box(Modifier.padding(horizontal = 14.dp)) { TrackRow(t, i + 1, t.id == c.playingId, t.id in c.likedIds, { c.app.play(tracks, i) }, { c.app.like(t) }, c.menu(playlistId), onArtist = { c.app.openArtist(t.artist) }) }
+            Box(Modifier.padding(horizontal = 14.dp)) { TrackRow(t, i + 1, t.id == c.playingId, t.id in c.likedIds, { c.app.play(tracks, i, title) }, { c.app.like(t) }, c.menu(playlistId), onArtist = { c.app.openArtist(t.artist) }) }
         }
         val more = key?.let { recs[it] }.orEmpty()
         if (more.isNotEmpty()) {
             item { Box(Modifier.padding(horizontal = 24.dp)) { SectionTitle("Recommended", "Based on what's in here") } }
             itemsIndexed(more, key = { _, t -> "rec" + t.id }) { i, t ->
                 Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) { TrackRow(t, null, t.id == c.playingId, t.id in c.likedIds, { c.app.play(more, i) }, { c.app.like(t) }, c.menu(null)) }
+                    Box(Modifier.weight(1f)) { TrackRow(t, null, t.id == c.playingId, t.id in c.likedIds, { c.app.play(more, i, "Recommended for $title") }, { c.app.like(t) }, c.menu(null)) }
                     if (playlistId != null) OutlinedButton({ c.app.library.addToPlaylist(playlistId, t) }, shape = RoundedCornerShape(50)) { Text("Add") }
                 }
             }
@@ -365,7 +371,7 @@ private fun ArtistView(c: Ctx, name: String) {
         item { TopBar(c.app) }
         item {
             Header(p?.artist?.name ?: name, p?.artist?.fans?.takeIf { it > 0 }?.let { "%,d fans".format(it) }.orEmpty(), p?.artist?.pictureUrl, name, true, "Artist") {
-                PlayAll(c, p?.top.orEmpty())
+                PlayAll(c, p?.top.orEmpty(), name)
                 if (following) OutlinedButton({ c.app.follow(name, p?.artist) }, shape = RoundedCornerShape(50)) { Text("Following") }
                 else Button({ c.app.follow(name, p?.artist) }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF111111))) { Text("Follow") }
             }
@@ -373,7 +379,7 @@ private fun ArtistView(c: Ctx, name: String) {
         if (p == null || (p.loading && p.top.isEmpty())) item { CircularProgressIndicator(Modifier.padding(24.dp), color = Rift.Accent) }
         else {
             item { Box(Modifier.padding(horizontal = 24.dp)) { SectionTitle("Popular") } }
-            itemsIndexed(p.top.take(10), key = { _, t -> "t" + t.id }) { i, t -> Box(Modifier.padding(horizontal = 14.dp)) { TrackRow(t, i + 1, t.id == c.playingId, t.id in c.likedIds, { c.app.play(p.top, i) }, { c.app.like(t) }, c.menu(null)) } }
+            itemsIndexed(p.top.take(10), key = { _, t -> "t" + t.id }) { i, t -> Box(Modifier.padding(horizontal = 14.dp)) { TrackRow(t, i + 1, t.id == c.playingId, t.id in c.likedIds, { c.app.play(p.top, i, name) }, { c.app.like(t) }, c.menu(null)) } }
             if (p.albums.isNotEmpty()) item {
                 Column(Modifier.padding(horizontal = 24.dp)) {
                     SectionTitle("Albums")
@@ -399,44 +405,16 @@ private fun AlbumView(c: Ctx, album: com.nopethedev.riftsolo.core.taste.Album) {
         item { TopBar(c.app) }
         item {
             Header(album.title, listOf(album.artist, album.year).filter { it.isNotBlank() }.joinToString(" · "), album.coverUrl, "al${album.deezerId}", false, "Album") {
-                PlayAll(c, p?.tracks.orEmpty())
+                PlayAll(c, p?.tracks.orEmpty(), album.title)
                 OutlinedButton({ c.app.openArtist(album.artist) }, shape = RoundedCornerShape(50)) { Text(album.artist) }
             }
         }
         if (p == null || p.loading) item { CircularProgressIndicator(Modifier.padding(24.dp), color = Rift.Accent) }
         else {
             if (p.error != null) item { Text(p.error, Modifier.padding(24.dp), color = Rift.Muted) }
-            itemsIndexed(p.tracks, key = { _, t -> t.id }) { i, t -> Box(Modifier.padding(horizontal = 14.dp)) { TrackRow(t, i + 1, t.id == c.playingId, t.id in c.likedIds, { c.app.play(p.tracks, i) }, { c.app.like(t) }, c.menu(null)) } }
+            itemsIndexed(p.tracks, key = { _, t -> t.id }) { i, t -> Box(Modifier.padding(horizontal = 14.dp)) { TrackRow(t, i + 1, t.id == c.playingId, t.id in c.likedIds, { c.app.play(p.tracks, i, album.title) }, { c.app.like(t) }, c.menu(null)) } }
         }
         item { Spacer(Modifier.height(24.dp)) }
-    }
-}
-
-@Composable
-private fun LyricsView(app: DesktopState, modifier: Modifier) {
-    val l by app.lyrics.collectAsState()
-    val pos by app.player.state.collectAsState()
-    Column(modifier.padding(20.dp)) {
-        Text("Lyrics", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
-        Spacer(Modifier.height(12.dp))
-        val ly = l.lyrics
-        when {
-            l.loading -> CircularProgressIndicator(color = Rift.Accent)
-            ly == null || !ly.found -> Text("No lyrics found for this song", color = Rift.Muted)
-            else -> {
-                val current = ly.lineAt(pos.positionMs)
-                val list = rememberLazyListState()
-                LaunchedEffect(current) { if (current >= 0) list.animateScrollToItem((current - 3).coerceAtLeast(0)) }
-                LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    itemsIndexed(ly.lines) { i, line ->
-                        Text(line.text.ifBlank { "♪" }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
-                            color = when { !ly.synced || i == current -> Color.White; i < current -> Color.White.copy(alpha = 0.45f); else -> Color.White.copy(alpha = 0.3f) },
-                            modifier = line.timeMs?.let { t -> Modifier.clickable { app.player.seek(t) } } ?: Modifier)
-                    }
-                    item { Text(ly.source, style = MaterialTheme.typography.labelSmall, color = Rift.Muted, modifier = Modifier.padding(top = 12.dp)) }
-                }
-            }
-        }
     }
 }
 
@@ -482,9 +460,12 @@ private fun PlayerBar(app: DesktopState, likedIds: Set<String>, menu: TrackMenuB
             s.error?.let { Text(it, color = Rift.Danger, style = MaterialTheme.typography.labelSmall, maxLines = 1) }
         }
         Row(Modifier.width(300.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            val panel by app.nowPlayingPanel.collectAsState()
+            IconButton(app::toggleNowPlaying, enabled = t != null) { Icon(Icons.Rounded.ViewSidebar, "Now playing view", tint = if (panel) Rift.AccentLight else Rift.Muted) }
             IconButton(app::toggleLyrics, enabled = t != null) { Icon(Icons.Rounded.Lyrics, "Lyrics", tint = if (lyrics.open) Rift.AccentLight else Rift.Muted) }
             Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, tint = Rift.Muted)
-            ThinSlider(s.volume / 100f, { app.setVolume((it * 100).toInt()) }, Modifier.width(120.dp))
+            ThinSlider(s.volume / 100f, { app.setVolume((it * 100).toInt()) }, Modifier.width(110.dp))
+            IconButton(app::toggleFullscreen, enabled = t != null) { Icon(Icons.Rounded.Fullscreen, "Full screen", tint = Rift.Muted) }
         }
     }
 }
@@ -493,7 +474,7 @@ private fun PlayerBar(app: DesktopState, likedIds: Set<String>, menu: TrackMenuB
 /** Spotify-style thin bar with a small round knob. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-private fun ThinSlider(value: Float, onChange: (Float) -> Unit, modifier: Modifier = Modifier, onDone: (() -> Unit)? = null) {
+fun ThinSlider(value: Float, onChange: (Float) -> Unit, modifier: Modifier = Modifier, onDone: (() -> Unit)? = null) {
     val colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.White, inactiveTrackColor = Rift.Line)
     Slider(value, onChange, modifier.height(20.dp), onValueChangeFinished = onDone, colors = colors,
         thumb = { Box(Modifier.size(12.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color.White)) },

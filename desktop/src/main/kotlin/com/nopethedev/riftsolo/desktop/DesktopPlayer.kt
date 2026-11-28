@@ -24,6 +24,8 @@ data class PlayerState(
     val durationMs: Long = 0,
     val error: String? = null,
     val volume: Int = 80,
+    /** What the queue was started from ("Liked Songs", a playlist, an album...), shown above the now playing panel. */
+    val context: String = "",
 ) {
     val current: Track? get() = queue.getOrNull(index)
     val hasNext get() = index in 0 until queue.lastIndex
@@ -62,7 +64,7 @@ class DesktopPlayer(
                 delay(250)
                 val p = audio.positionMs
                 val d = audio.durationMs
-                _state.update { s -> if (s.loading) s else s.copy(positionMs = p, durationMs = if (d > 0) d else s.durationMs, isPlaying = audio.playing) }
+                _state.update { s -> if (s.loading || !audio.hasTrack) s else s.copy(positionMs = p, durationMs = if (d > 0) d else s.durationMs, isPlaying = audio.playing) }
             }
         }
     }
@@ -78,11 +80,11 @@ class DesktopPlayer(
         }
     }
 
-    fun play(queue: List<Track>, start: Int) {
+    fun play(queue: List<Track>, start: Int, context: String = "") {
         if (queue.isEmpty()) return
         finishCurrent()
         val i = start.coerceIn(queue.indices)
-        _state.update { it.copy(queue = queue, index = i, error = null) }
+        _state.update { it.copy(queue = queue, index = i, error = null, context = context) }
         retried = false
         load(queue[i], 0)
     }
@@ -161,6 +163,11 @@ class DesktopPlayer(
     fun addToQueue(t: Track) {
         if (_state.value.current == null) { play(listOf(t), 0); return }
         _state.update { it.copy(queue = it.queue + t) }
+    }
+
+    /** Shows [queue] as if playing, without loading audio (screenshots). */
+    internal fun preview(queue: List<Track>, index: Int, positionMs: Long, context: String) {
+        _state.update { it.copy(queue = queue, index = index, positionMs = positionMs, durationMs = queue[index].durationSec * 1000L, isPlaying = true, context = context) }
     }
 
     fun dismissError() = _state.update { it.copy(error = null) }

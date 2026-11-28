@@ -142,6 +142,22 @@ class DesktopTest {
         shot("liked")
         state.go(Screen.Settings)
         shot("settings")
+        // Playing: the now playing panel with a lyrics preview, lyrics mode, and full screen.
+        val lrc = (0 until 40).map { com.nopethedev.riftsolo.core.lyrics.Lyrics.Line(listOf("Waiting in the car", "Waiting for a ride in the dark", "At night the city grows", "Look at the horizon glow", "Drinking in the lounge", "Following the neon signs")[it % 6], 10_000L + it * 4_000L) }
+        state.lyricsLoader = { com.nopethedev.riftsolo.core.lyrics.Lyrics(lrc, "LRCLIB") }
+        state.colorLoader = { 0xFF7A1F4F.toInt() }
+        state.go(Screen.Home)
+        state.player.preview(tracks, 1, 15_000, "Night drive")
+        Thread.sleep(800)
+        assertEquals(1, state.lyrics.value.lyrics?.lineAt(15_000))
+        assertEquals(0xFF7A1F4F.toInt(), state.coverColor.value)
+        shot("now-playing")
+        state.toggleLyrics()
+        shot("lyrics")
+        state.toggleLyrics()
+        state.toggleFullscreen()
+        shot("fullscreen")
+        state.toggleFullscreen()
         assertTrue(File(out, "desktop-home.png").length() > 10_000)
     }
 }

@@ -79,13 +79,14 @@ data class ProfileState(
     val nodeStatus: Map<String, NodeStatus> = emptyMap(),
     val components: Map<ComponentId, ComponentState> = emptyMap(),
     val allowAllSongs: Boolean = false,
-    val version: String = "0.4.3",
+    val version: String = "0.5.0",
     val taste: TasteProfile = TasteProfile(),
     val batteryUnrestricted: Boolean = true,
     val notificationsAllowed: Boolean = true,
     val cacheBytes: Long = -1,
     val account: AccountUi = AccountUi(),
     val liquidGlass: Boolean = false,
+    val lyricsSource: String = "auto",
 )
 
 class ProfileActions(
@@ -100,6 +101,7 @@ class ProfileActions(
     val clearCache: () -> Unit = {},
     val account: AccountActions = AccountActions(),
     val liquidGlass: (Boolean) -> Unit = {},
+    val lyricsSource: (String) -> Unit = {},
 )
 
 @Composable
@@ -139,6 +141,17 @@ fun ProfileScreen(state: ProfileState, actions: ProfileActions, contentPadding: 
                     Text("Glass navigation bar that bends what scrolls under it. Best on Android 13+; uses a little more battery.", style = MaterialTheme.typography.bodySmall, color = Rift.Muted)
                 }
                 Switch(state.liquidGlass, actions.liquidGlass, colors = SwitchDefaults.colors(checkedTrackColor = Rift.Accent))
+            }
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Text("Lyrics source")
+                Text("Best available asks your Lavalink node's lyrics plugin, then LRCLIB for timed lyrics.", style = MaterialTheme.typography.bodySmall, color = Rift.Muted)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    com.nopethedev.riftsolo.core.lyrics.LyricsService.Source.entries.forEach { src ->
+                        androidx.compose.material3.FilterChip(state.lyricsSource == src.id, { actions.lyricsSource(src.id) },
+                            { Text(when (src.id) { "auto" -> "Best"; "lavalink" -> "Lavalink"; else -> "LRCLIB" }) })
+                    }
+                }
             }
         }
         item {

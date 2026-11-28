@@ -12,11 +12,11 @@ The lightweight, portable Rift, for **Android, Windows, Linux and macOS**. It's 
 - **Lavalink nodes**: ships with public nodes ready to use, and you can add your own (form, or paste the `{"host", "port", "password", "secure"}` JSON that node lists share). Nodes are searched in order, offline ones skipped.
 - **Song menu**: long-press any song (or use ⋯) for Play next, Add to queue, Start radio, Add to playlist, Like, Remove from this playlist, Go to artist, Follow, **Exclude from your taste**, and Share. On desktop, the ⋯ button and right-click open the same menu.
 - **Artists and albums**: artist pages (popular songs, albums, "Fans also like", Follow) and album pages. Home has a **Fans also like** row and an **Albums for you** row: Deezer's related-artists lists for the artists you follow and play most (built from what those artists' fans listen to), plus the artists that show up in YouTube mixes of your top songs. Artists liked by several of your artists' fans rank highest, and each one brings its most popular album.
-- **Lyrics**: in the player (the lyrics button). They come from the Lavalink node's lyrics plugin when it has one (LavaLyrics with LavaSrc / youtube-source, or DuncteBot's java-lyrics-plugin), otherwise from [LRCLIB](https://lrclib.net). Synced lyrics follow the song; tap a line to jump to it.
+- **Lyrics**: in the player (the lyrics button). They come from the Lavalink node's lyrics plugin when it has one (LavaLyrics with LavaSrc / youtube-source, or DuncteBot's java-lyrics-plugin), otherwise from [LRCLIB](https://lrclib.net). Synced lyrics follow the song; tap a line to jump to it. Settings → Lyrics source picks *Best available* (the node's plugin, then LRCLIB when the node only has untimed lyrics), *Lavalink only* or *LRCLIB only*.
 - **Account and sync** (optional, with [rift-server](https://github.com/nopethedev/rift-server)): Profile → Account → Sign up. The library, playlists, likes, follows and exclusions sync every time the app opens, and shortly after anything changes. Each item carries a "changed at" time, so two devices merge cleanly, including removals.
 - **Shared cache**: with a server set, search results, similar songs, lyrics, artist data and stream links are shared anonymously with other users (no account attached), so busy nodes are asked less. You can turn it off any time in Profile → Account.
 - **Liquid glass** (Android, Profile → Appearance): the bottom bar becomes a floating glass pill ([QWEA0/Liquid-Glass-Android](https://github.com/QWEA0/Liquid-Glass-Android)) that refracts what scrolls under it. Off by default.
-- **Desktop**: the same engines, cache, taste and sync, with a sidebar layout and a player bar. Audio plays through [Lavaplayer](https://github.com/lavalink-devs/lavaplayer), the decoder Lavalink itself uses. It also has **Discord Rich Presence**: "Listening to" with the song, artist, cover, a time bar and an "Open song" button, like Spotify's.
+- **Desktop**: the same engines, cache, taste and sync, with a Spotify-style layout: sidebar, a **Now playing** panel (cover, a lyrics preview tinted with the cover's colour, next in queue), a lyrics view, and **full screen** (F11 or the ⛶ button; Esc leaves) with live lyrics on the left and the song, time and controls on the right. Audio plays through [Lavaplayer](https://github.com/lavalink-devs/lavaplayer), the decoder Lavalink itself uses. It also has **Discord Rich Presence**: "Listening to" with the song, artist, cover, a time bar and an "Open song" button, like Spotify's.
 - **Player**: Media3 ExoPlayer in a `MediaSessionService` (background playback, notification and lock-screen controls), mini player plus a full-screen Now Playing view.
 
 ## How it maps to Rift
@@ -92,10 +92,7 @@ Requirements: JDK 17+ (21 recommended) and, for Android, the Android SDK (platfo
 
 **GitHub Actions** (`.github/workflows/build.yml`) runs on every push. It tests everything and builds the Android APK, the Windows `.msi`/`.exe`, the Linux `.deb`/`.rpm` and the macOS `.dmg`, all downloadable from the run's artifacts. Every push to `main` (and every `v*` tag) also publishes them as a GitHub release (`v<version>-build.<n>`). The macOS build isn't notarized, so the first time you open it, right-click the app and choose Open.
 
-**Discord presence** needs a Discord application. Create one named "Rift Solo" at <https://discord.com/developers/applications> (Discord shows the app's name), then pass its Application ID in one of these ways:
-- as a repository secret named `DISCORD_APP_ID`, for CI builds;
-- with `-PdiscordAppId=…`, for local builds;
-- with the `RIFT_DISCORD_APP_ID` environment variable, when running.
+**Discord presence** uses the built-in "Rift Solo" Discord application. To use your own, pass its Application ID with `-PdiscordAppId=…` or a `DISCORD_APP_ID` repository secret (builds), or the `RIFT_DISCORD_APP_ID` environment variable (when running).
 
 The screenshot tests (`app/src/test/.../ScreenshotTest.kt`) use Robolectric + Roborazzi, so no emulator is needed.
 

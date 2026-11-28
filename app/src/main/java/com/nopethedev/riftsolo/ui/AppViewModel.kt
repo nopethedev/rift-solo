@@ -214,7 +214,7 @@ class AppViewModel(private val app: RiftSoloApp) : ViewModel() {
         lyricsJob?.cancel()
         _lyrics.update { it.copy(loading = true, lyrics = null, error = null) }
         lyricsJob = viewModelScope.launch {
-            val r = runCatching { app.lyrics.get(t) }
+            val r = runCatching { app.lyrics.get(t, source = com.nopethedev.riftsolo.core.lyrics.LyricsService.Source.of(app.settings.current().lyricsSource)) }
             if (player.value.current?.id == t.id) _lyrics.update { it.copy(loading = false, lyrics = r.getOrNull(), error = r.exceptionOrNull()?.let { "Couldn't load lyrics" }) }
         }
     }

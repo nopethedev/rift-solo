@@ -56,11 +56,12 @@ import com.nopethedev.riftsolo.core.formatDuration
 import kotlin.math.abs
 
 object Rift {
-    val Bg = Color(0xFF0B0B12)
-    val Side = Color(0xFF07070C)
-    val Surface = Color(0xFF181824)
-    val Surface2 = Color(0xFF212133)
-    val Line = Color(0xFF2A2A3D)
+    // Spotify-like: a black window with dark grey panels on it.
+    val Bg = Color(0xFF121216)
+    val Side = Color(0xFF000000)
+    val Surface = Color(0xFF1C1C22)
+    val Surface2 = Color(0xFF27272F)
+    val Line = Color(0xFF34343E)
     val Accent = Color(0xFF8B5CF6)
     val AccentDark = Color(0xFF6D28D9)
     val AccentLight = Color(0xFFA78BFA)

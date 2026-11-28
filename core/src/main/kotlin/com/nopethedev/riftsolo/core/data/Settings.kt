@@ -23,6 +23,8 @@ data class Settings(
     val liquidGlass: Boolean = false,
     /** Desktop: show what's playing on Discord. */
     val discordPresence: Boolean = true,
+    /** "auto" (best available), "lavalink" or "lrclib": see LyricsService.Source. */
+    val lyricsSource: String = "auto",
 ) {
     val enabledNodes: List<LavalinkNodeConfig> get() = nodes.filter { it.enabled }.map { it.config }
     val engineConfig: EngineConfig get() = EngineConfig(engine, providers.mapNotNull(SourceProvider::of), if (engine == EngineChoice.PHONE) emptyList() else enabledNodes)

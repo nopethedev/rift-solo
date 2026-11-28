@@ -139,6 +139,17 @@ class CoreFeaturesTest {
         assertEquals(1, hits.size)
     }
 
+    @Test fun `lyrics source setting picks where lyrics come from`() = runBlocking {
+        val base = serve(mapOf("/api/get" to """{"id":1,"trackName":"Song","syncedLyrics":"[00:01.00]a"}"""))
+        val svc = LyricsService(LavalinkEngine({ emptyList() }), null, lrclibBase = base)
+        // Lavalink only, and no node has a lyrics plugin: nothing, LRCLIB untouched.
+        assertFalse(svc.get(t("x", "A", "Song"), source = LyricsService.Source.LAVALINK).found)
+        assertEquals(0, hits.size)
+        assertEquals("LRCLIB", svc.get(t("x", "A", "Song"), source = LyricsService.Source.LRCLIB).source)
+        assertTrue(svc.get(t("x", "A", "Song"), source = LyricsService.Source.AUTO).synced)
+        assertEquals(LyricsService.Source.AUTO, LyricsService.Source.of("nope"))
+    }
+
     @Test fun `fans also like ranks artists shared by several of your artists, with albums`() = runBlocking {
         val base = serve(mapOf(
             "/search/artist?limit=5&q=daft+punk" to """{"data":[{"id":27,"name":"Daft Punk","nb_fan":100}]}""",

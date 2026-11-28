@@ -40,7 +40,9 @@ class DesktopSettingsStore(dir: File) {
         val allowAllSongs: Boolean = false,
         val nodes: List<LavalinkNode> = emptyList(),
         val discordPresence: Boolean = true,
+        val lyricsSource: String = "auto",
         val volume: Int = 80,
+        val nowPlayingPanel: Boolean = true,
     )
 
     private val file = File(dir, "settings.json")
@@ -48,7 +50,7 @@ class DesktopSettingsStore(dir: File) {
     private fun load() = runCatching { json.decodeFromString(Saved.serializer(), file.readText()) }.getOrDefault(Saved())
     private fun Saved.toSettings() = Settings(
         onboarded = onboarded, name = name, avatar = avatar, genres = genres, engine = EngineChoice.of(engine), providers = providers,
-        allowAllSongs = allowAllSongs, nodes = LavalinkPresets.merge(nodes), discordPresence = discordPresence,
+        allowAllSongs = allowAllSongs, nodes = LavalinkPresets.merge(nodes), discordPresence = discordPresence, lyricsSource = lyricsSource,
     )
 
     private var saved = load()
@@ -62,11 +64,13 @@ class DesktopSettingsStore(dir: File) {
         _settings.update(block)
         val s = _settings.value
         saved = saved.copy(onboarded = s.onboarded, name = s.name, avatar = s.avatar, genres = s.genres, engine = s.engine.id, providers = s.providers,
-            allowAllSongs = s.allowAllSongs, nodes = s.nodes, discordPresence = s.discordPresence)
+            allowAllSongs = s.allowAllSongs, nodes = s.nodes, discordPresence = s.discordPresence, lyricsSource = s.lyricsSource)
         write()
     }
 
     fun setVolume(v: Int) { saved = saved.copy(volume = v); write() }
+    val nowPlayingPanel get() = saved.nowPlayingPanel
+    fun setNowPlayingPanel(on: Boolean) { saved = saved.copy(nowPlayingPanel = on); write() }
 
     private fun write() = runCatching {
         val tmp = File(file.parentFile, "settings.json.tmp")

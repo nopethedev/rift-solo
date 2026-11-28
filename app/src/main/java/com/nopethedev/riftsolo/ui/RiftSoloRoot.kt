@@ -277,7 +277,7 @@ fun RiftSoloRoot(vm: AppViewModel) {
             )
             Tab.PROFILE -> ProfileScreen(
                 profileState(s, library, components, nodeStatus).copy(taste = taste, batteryUnrestricted = system.batteryUnrestricted, notificationsAllowed = system.notificationsAllowed, cacheBytes = cacheBytes,
-                    account = AccountUi(account.serverUrl, account.email, account.name, syncState is SyncManager.State.Syncing, account.lastSyncAt, account.lastError, account.shareCache), liquidGlass = s.liquidGlass,
+                    account = AccountUi(account.serverUrl, account.email, account.name, syncState is SyncManager.State.Syncing, account.lastSyncAt, account.lastError, account.shareCache), liquidGlass = s.liquidGlass, lyricsSource = s.lyricsSource,
                 ).also { LaunchedEffect(Unit) { vm.refreshCacheSize() } },
                 ProfileActions(
                     engine = { e -> vm.updateSettings { it.copy(engine = e) } },
@@ -292,6 +292,7 @@ fun RiftSoloRoot(vm: AppViewModel) {
                     fixBattery = requestBattery, allowNotifications = requestNotifications, clearCache = { vm.clearCache() },
                     account = AccountActions(signUp = { vm.openAuth(true) }, signIn = { vm.openAuth(false) }, signOut = { vm.signOut() }, sync = { vm.syncNow() }, deleteAccount = { confirmDelete = true }, shareCache = vm::setShareCache),
                     liquidGlass = { on -> vm.updateSettings { it.copy(liquidGlass = on) } },
+                    lyricsSource = { src -> vm.updateSettings { it.copy(lyricsSource = src) } },
                 ),
                 pad,
             )

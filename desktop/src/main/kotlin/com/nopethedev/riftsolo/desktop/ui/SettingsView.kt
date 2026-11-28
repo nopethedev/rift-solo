@@ -85,6 +85,16 @@ fun SettingsView(app: DesktopState) {
             }
         }
         item {
+            Group("Lyrics") {
+                Text("Where lyrics come from. Best available asks your Lavalink node's lyrics plugin (LavaLyrics / java-lyrics-plugin) and falls back to LRCLIB, preferring timed lyrics.", style = MaterialTheme.typography.bodySmall, color = Rift.Muted)
+                androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+                    com.nopethedev.riftsolo.core.lyrics.LyricsService.Source.entries.forEach { src ->
+                        androidx.compose.material3.FilterChip(s.lyricsSource == src.id, { app.updateSettings { it.copy(lyricsSource = src.id) } }, { Text(src.label) })
+                    }
+                }
+            }
+        }
+        item {
             Group("Playback") {
                 Toggle("Allow all songs", "You confirm you may listen to what the sources return. Needed to play.", s.allowAllSongs) { on -> app.updateSettings { it.copy(allowAllSongs = on) } }
                 Text("Search engine", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))

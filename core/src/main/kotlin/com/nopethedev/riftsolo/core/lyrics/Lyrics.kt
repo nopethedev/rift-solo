@@ -49,17 +49,31 @@ class LyricsService(
     private val http: OkHttpClient = OkHttpClient.Builder().callTimeout(12, TimeUnit.SECONDS).build(),
     private val lrclibBase: String = "https://lrclib.net",
 ) {
-    suspend fun get(track: Track, force: Boolean = false): Lyrics {
-        val key = "${Cache.norm(cleanArtist(track.artist))}|${Cache.norm(cleanTitle(track.title, track.artist))}"
-        val load: suspend () -> Lyrics = { fetch(track) }
+    /** Where lyrics come from (Settings → Lyrics source). */
+    enum class Source(val id: String, val label: String) {
+        /** Lavalink first; LRCLIB when the node has none or only unsynced ones. */
+        AUTO("auto", "Best available"),
+        LAVALINK("lavalink", "Lavalink lyrics plugin"),
+        LRCLIB("lrclib", "LRCLIB");
+        companion object { fun of(id: String?) = entries.firstOrNull { it.id == id } ?: AUTO }
+    }
+
+    suspend fun get(track: Track, force: Boolean = false, source: Source = Source.AUTO): Lyrics {
+        val base = "${Cache.norm(cleanArtist(track.artist))}|${Cache.norm(cleanTitle(track.title, track.artist))}"
+        val key = if (source == Source.AUTO) base else "${source.id}|$base"
+        val load: suspend () -> Lyrics = { fetch(track, source) }
         return cache?.getOrLoad("lyrics", key, Lyrics.serializer(), if (force) 0 else 30 * Cache.DAY, staleForMs = 30 * Cache.DAY, load = load) ?: load()
     }
 
-    private suspend fun fetch(track: Track): Lyrics {
-        try {
-            lavalink.lyricsRaw(track)?.let { parseLavalink(it) }?.takeIf { it.found }?.let { return it }
-        } catch (e: CancellationException) { throw e } catch (_: Exception) {}
-        return lrclib(track)
+    private suspend fun fetch(track: Track, source: Source): Lyrics {
+        val fromNode = if (source == Source.LRCLIB) null else try {
+            lavalink.lyricsRaw(track)?.let { parseLavalink(it) }?.takeIf { it.found }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        if (source == Source.LAVALINK) return fromNode ?: Lyrics()
+        if (fromNode?.synced == true) return fromNode
+        // The node had nothing, or only plain text: LRCLIB often has the timed version.
+        val open = try { lrclib(track) } catch (e: CancellationException) { throw e } catch (e: Exception) { if (fromNode == null) throw e else Lyrics() }
+        return when { open.synced -> open; fromNode != null -> fromNode; else -> open }
     }
 
     private suspend fun lrclib(track: Track): Lyrics = withContext(Dispatchers.IO) {

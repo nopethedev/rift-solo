@@ -97,7 +97,7 @@ class DesktopState(dataDir: File = AppDirs.data) {
     val lyrics = MutableStateFlow(LyricsState())
     val auth = MutableStateFlow(AuthState())
     val consent = MutableStateFlow(false)
-    private var pendingPlay: Pair<List<Track>, Int>? = null
+    private var pendingPlay: Triple<List<Track>, Int, String>? = null
 
     init {
         player.autoplay = { last, queue -> recommender.next(last, queue, taste()) }
@@ -113,7 +113,9 @@ class DesktopState(dataDir: File = AppDirs.data) {
             combine(player.state.map { Triple(it.current, it.isPlaying, it.durationMs) }.distinctUntilChanged(), settings.map { it.discordPresence }.distinctUntilChanged()) { a, on -> a to on }
                 .collect { (p, on) -> if (on) discord.show(p.first, p.second, player.state.value.positionMs, p.third) else discord.clear() }
         }
-        scope.launch { player.state.map { it.current }.distinctUntilChanged().collect { t -> if (lyrics.value.open && t != null) loadLyrics(t) } }
+        // Lyrics and the cover colour follow the song (the now playing panel previews the lyrics).
+        scope.launch { player.state.map { it.current }.distinctUntilChanged().collect { t -> if (t != null) { loadLyrics(t); loadColor(t) } } }
+        scope.launch { settings.map { it.lyricsSource }.distinctUntilChanged().drop(1).collect { player.state.value.current?.let(::loadLyrics) } }
         loadHome()
     }
 
@@ -125,19 +127,19 @@ class DesktopState(dataDir: File = AppDirs.data) {
     val canGoBack get() = history.isNotEmpty()
 
     // ---- playback ----
-    fun play(queue: List<Track>, index: Int) {
-        if (settings.value.allowAllSongs) player.play(queue, index) else { pendingPlay = queue to index; consent.value = true }
+    fun play(queue: List<Track>, index: Int, context: String = "") {
+        if (settings.value.allowAllSongs) player.play(queue, index, context) else { pendingPlay = Triple(queue, index, context); consent.value = true }
     }
     fun answerConsent(allow: Boolean) {
         consent.value = false
         val p = pendingPlay; pendingPlay = null
-        if (allow) { settingsStore.update { it.copy(allowAllSongs = true) }; p?.let { player.play(it.first, it.second) } }
+        if (allow) { settingsStore.update { it.copy(allowAllSongs = true) }; p?.let { player.play(it.first, it.second, it.third) } }
     }
     fun playNext(t: Track) = if (settings.value.allowAllSongs) player.playNext(t) else play(listOf(t), 0)
     fun addToQueue(t: Track) = if (settings.value.allowAllSongs) player.addToQueue(t) else play(listOf(t), 0)
     fun startRadio(t: Track) = scope.launch {
         val more = runCatching { recommender.fromSeeds(listOf(t), _taste.value, 25, emptyList()) }.getOrDefault(emptyList())
-        play(listOf(t) + more, 0)
+        play(listOf(t) + more, 0, "${t.title} radio")
     }
     fun setVolume(v: Int) { player.setVolume(v); settingsStore.setVolume(v) }
 
@@ -252,18 +254,42 @@ class DesktopState(dataDir: File = AppDirs.data) {
         }
     }
 
+    // ---- now playing: side panel, full screen, cover colour ----
+    val nowPlayingPanel = MutableStateFlow(settingsStore.nowPlayingPanel)
+    fun toggleNowPlaying() { val on = !nowPlayingPanel.value; nowPlayingPanel.value = on; settingsStore.setNowPlayingPanel(on) }
+    val fullscreen = MutableStateFlow(false)
+    fun toggleFullscreen() { fullscreen.value = !fullscreen.value }
+    /** ARGB of the current cover's main colour (darkened), for the lyrics card and full screen backdrop. */
+    val coverColor = MutableStateFlow<Int?>(null)
+    private val coverColors = HashMap<String, Int?>()
+    private var colorJob: Job? = null
+    private fun loadColor(t: Track) {
+        colorJob?.cancel()
+        coverColors[t.id]?.let { coverColor.value = it; return }
+        coverColor.value = null
+        val url = t.artworkUrl ?: t.id
+        colorJob = scope.launch {
+            val c = withContext(Dispatchers.IO) { colorLoader(url) }
+            coverColors[t.id] = c
+            if (player.state.value.current?.id == t.id) coverColor.value = c
+        }
+    }
+
     // ---- lyrics ----
     private var lyricsJob: Job? = null
+    /** Swappable for tests and screenshots. */
+    internal var lyricsLoader: suspend (Track) -> Lyrics = { t -> lyricsService.get(t, source = LyricsService.Source.of(settings.value.lyricsSource)) }
+    internal var colorLoader: (String) -> Int? = CoverColor::fromUrl
     fun toggleLyrics() {
         val open = !lyrics.value.open
         lyrics.update { it.copy(open = open) }
-        if (open) player.state.value.current?.let(::loadLyrics)
+        if (open && lyrics.value.lyrics == null) player.state.value.current?.let(::loadLyrics)
     }
     private fun loadLyrics(t: Track) {
         lyricsJob?.cancel()
         lyrics.update { it.copy(loading = true, lyrics = null) }
         lyricsJob = scope.launch {
-            val l = runCatching { lyricsService.get(t) }.getOrNull()
+            val l = runCatching { lyricsLoader(t) }.getOrNull()
             if (player.state.value.current?.id == t.id) lyrics.update { it.copy(loading = false, lyrics = l) }
         }
     }
