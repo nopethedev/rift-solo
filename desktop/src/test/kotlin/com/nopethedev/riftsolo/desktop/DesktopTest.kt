@@ -173,8 +173,15 @@ class DesktopTest {
         shot("home")
         state.go(Screen.Liked)
         shot("liked")
+        state.go(Screen.Profile)
+        shot("profile")
         state.go(Screen.Settings)
         shot("settings")
+        // Another theme: green accent on true black.
+        state.updateSettings { it.copy(accent = "green", background = "black") }
+        state.go(Screen.Home)
+        shot("theme-green")
+        state.updateSettings { it.copy(accent = "violet", background = "dark") }
         // Playing: the now playing panel with a lyrics preview, lyrics mode, and full screen.
         val lrc = (0 until 40).map { com.nopethedev.riftsolo.core.lyrics.Lyrics.Line(listOf("Waiting in the car", "Waiting for a ride in the dark", "At night the city grows", "Look at the horizon glow", "Drinking in the lounge", "Following the neon signs")[it % 6], 10_000L + it * 4_000L) }
         state.lyricsLoader = { com.nopethedev.riftsolo.core.lyrics.Lyrics(lrc, "LRCLIB") }

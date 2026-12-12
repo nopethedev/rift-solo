@@ -25,6 +25,9 @@ data class Settings(
     val discordPresence: Boolean = true,
     /** "auto" (best available), "lavalink" or "lrclib": see LyricsService.Source. */
     val lyricsSource: String = "auto",
+    /** Theme: an accent id from Themes.accents and a background id from Themes.backgrounds. */
+    val accent: String = "violet",
+    val background: String = "dark",
 ) {
     val enabledNodes: List<LavalinkNodeConfig> get() = nodes.filter { it.enabled }.map { it.config }
     val engineConfig: EngineConfig get() = EngineConfig(engine, providers.mapNotNull(SourceProvider::of), if (engine == EngineChoice.PHONE) emptyList() else enabledNodes)

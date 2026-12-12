@@ -42,5 +42,5 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStart() { super.onStart(); if (::glass.isInitialized) glass.onStart() }
-    override fun onStop() { super.onStop(); glass.onStop() }
+    override fun onStop() { super.onStop(); glass.onStop(); (application as RiftSoloApp).saveSession() }
 }

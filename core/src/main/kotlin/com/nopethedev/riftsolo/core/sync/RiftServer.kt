@@ -109,7 +109,7 @@ class RiftServer(
     }
 
     companion object {
-        /** The server new installs talk to. Empty = none until the user enters one (Profile → Account). */
-        const val DEFAULT_URL = ""
+        /** The server new installs talk to (Rift Solo's own, on Void Hosting). Users can sign in to another one instead. */
+        const val DEFAULT_URL = "https://rift.voidhosting.vip"
     }
 }

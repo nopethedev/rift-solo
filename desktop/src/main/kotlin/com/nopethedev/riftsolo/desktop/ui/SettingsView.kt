@@ -1,6 +1,17 @@
 package com.nopethedev.riftsolo.desktop.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import com.nopethedev.riftsolo.core.theme.Themes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -37,7 +48,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nopethedev.riftsolo.core.EngineChoice
 import com.nopethedev.riftsolo.core.engine.NodeParser
-import com.nopethedev.riftsolo.core.sync.SyncManager
 import com.nopethedev.riftsolo.desktop.BuildInfo
 import com.nopethedev.riftsolo.desktop.DesktopState
 import kotlinx.coroutines.launch
@@ -45,37 +55,30 @@ import kotlinx.coroutines.launch
 @Composable
 fun SettingsView(app: DesktopState) {
     val s by app.settings.collectAsState()
-    val account by app.accounts.account.collectAsState()
-    val sync by app.sync.state.collectAsState()
-    val taste by app.taste.collectAsState()
     val scope = rememberCoroutineScope()
     var cacheBytes by remember { mutableStateOf(-1L) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 32.dp, vertical = 8.dp)) {
         item { TopBar(app, "Settings") }
         item {
-            Group("Account") {
-                if (!account.signedIn) {
-                    Text("Sign up to keep your library, playlists and taste in sync with your phone.", color = Rift.Muted)
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button({ app.openAuth(true) }, colors = ButtonDefaults.buttonColors(containerColor = Rift.Accent)) { Text("Sign up") }
-                        OutlinedButton({ app.openAuth(false) }) { Text("Sign in") }
-                    }
-                } else {
-                    Text(account.email.orEmpty(), fontWeight = FontWeight.SemiBold)
-                    Text(when {
-                        sync is SyncManager.State.Syncing -> "Syncing…"
-                        account.lastError != null -> account.lastError!!
-                        account.lastSyncAt > 0 -> "Synced ${java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(account.lastSyncAt))} · ${account.serverUrl.removePrefix("https://")}"
-                        else -> "Not synced yet"
-                    }, color = if (account.lastError != null) Rift.Danger else Rift.Muted)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        TextButton({ scope.launch { app.sync.sync() } }) { Text("Sync now") }
-                        TextButton({ scope.launch { app.sync.signOut() } }) { Text("Sign out") }
-                        TextButton({ scope.launch { runCatching { app.sync.deleteAccount() } } }) { Text("Delete account", color = Rift.Danger) }
+            Group("Theme") {
+                Text("Accent colour", fontWeight = FontWeight.SemiBold)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(vertical = 4.dp)) {
+                    Themes.accents.forEach { a ->
+                        val on = s.accent == a.id
+                        Column(Modifier.width(64.dp).clip(RoundedCornerShape(10.dp)).clickable { app.updateSettings { it.copy(accent = a.id) } }.padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(Modifier.size(36.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Color(a.light), Color(a.dark)))).then(if (on) Modifier.border(2.dp, Color.White, CircleShape) else Modifier),
+                                contentAlignment = Alignment.Center) { if (on) Icon(Icons.Rounded.Check, null, Modifier.size(18.dp), tint = Color.White) }
+                            Text(a.label, style = MaterialTheme.typography.labelSmall, color = if (on) Rift.Text else Rift.Muted, modifier = Modifier.padding(top = 4.dp))
+                        }
                     }
                 }
-                Toggle("Share cache anonymously", "Search results and song links are shared with other Rift Solo users (no account or history attached), so busy Lavalink nodes are asked less.", account.shareCache) { app.sync.setShareCache(it) }
+                Text("Background", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Themes.backgrounds.forEach { b ->
+                        if (s.background == b.id) Button({}, colors = ButtonDefaults.buttonColors(containerColor = Rift.Accent)) { Text(b.label) }
+                        else OutlinedButton({ app.updateSettings { it.copy(background = b.id) } }) { Text(b.label) }
+                    }
+                }
             }
         }
         item {
@@ -122,12 +125,6 @@ fun SettingsView(app: DesktopState) {
             }
         }
         item {
-            Group("Your taste") {
-                if (taste.topArtists.isEmpty()) Text("Play, like and skip a few songs and this fills in.", color = Rift.Muted)
-                else Text("Top artists: " + taste.topArtists.take(8).joinToString(", ") { it.first.split(" ").joinToString(" ") { w -> w.replaceFirstChar(Char::uppercase) } }, color = Rift.Muted)
-            }
-        }
-        item {
             Group("Cache") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(if (cacheBytes < 0) "Searches, similar songs and stream links are kept so busy nodes aren't asked twice." else "%.1f MB".format(cacheBytes / 1048576.0), Modifier.weight(1f), color = Rift.Muted)
@@ -136,12 +133,12 @@ fun SettingsView(app: DesktopState) {
                 }
             }
         }
-        item { Text("Rift Solo ${BuildInfo.version} for desktop", Modifier.padding(vertical = 24.dp), color = Rift.Muted, style = MaterialTheme.typography.bodySmall) }
+        item { Text("Rift Solo ${prettyVersion(BuildInfo.version)} for desktop", Modifier.padding(vertical = 24.dp), color = Rift.Muted, style = MaterialTheme.typography.bodySmall) }
     }
 }
 
 @Composable
-private fun Group(title: String, content: @Composable () -> Unit) {
+internal fun Group(title: String, content: @Composable () -> Unit) {
     Column(Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(top = 16.dp).clip(RoundedCornerShape(12.dp)).background(Rift.Surface).padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         content()
@@ -149,7 +146,7 @@ private fun Group(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun Toggle(title: String, sub: String, on: Boolean, set: (Boolean) -> Unit) {
+internal fun Toggle(title: String, sub: String, on: Boolean, set: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) { Text(title); Text(sub, style = MaterialTheme.typography.bodySmall, color = Rift.Muted) }
         Switch(on, set, colors = SwitchDefaults.colors(checkedTrackColor = Rift.Accent))

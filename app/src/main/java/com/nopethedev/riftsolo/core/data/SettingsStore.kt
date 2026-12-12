@@ -35,6 +35,8 @@ class SettingsStore(private val context: Context) {
         val allowAll = booleanPreferencesKey("allow_all_songs")
         val glass = booleanPreferencesKey("liquid_glass")
         val lyricsSource = stringPreferencesKey("lyrics_source")
+        val accent = stringPreferencesKey("theme_accent")
+        val background = stringPreferencesKey("theme_background")
         // v0.1.0 had a single node; migrated into the list on first read.
         val llUrl = stringPreferencesKey("lavalink_url")
         val llPass = stringPreferencesKey("lavalink_password")
@@ -56,6 +58,8 @@ class SettingsStore(private val context: Context) {
             p[K.allowAll] = s.allowAllSongs
             p[K.glass] = s.liquidGlass
             p[K.lyricsSource] = s.lyricsSource
+            p[K.accent] = s.accent
+            p[K.background] = s.background
             p[K.nodes] = json.encodeToString(ListSerializer(LavalinkNode.serializer()), s.nodes)
             p.remove(K.llUrl); p.remove(K.llPass)
         }
@@ -71,6 +75,8 @@ class SettingsStore(private val context: Context) {
         allowAllSongs = this[K.allowAll] ?: false,
         liquidGlass = this[K.glass] ?: false,
         lyricsSource = this[K.lyricsSource] ?: "auto",
+        accent = this[K.accent] ?: "violet",
+        background = this[K.background] ?: "dark",
         nodes = readNodes(),
     )
 

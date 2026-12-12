@@ -56,6 +56,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -146,7 +147,7 @@ fun MiniPlayer(state: PlayerState, liked: Boolean, actions: PlayerActions, modif
 fun NowPlayingScreen(state: PlayerState, liked: Boolean, actions: PlayerActions, modifier: Modifier = Modifier, lyrics: LyricsUi = LyricsUi()) {
     val t = state.current ?: return
     var dragging by remember { mutableStateOf<Float?>(null) }
-    Box(modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF4C1D95), Color(0xFF1A1033), Rift.Bg)))) {
+    Box(modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Rift.Deep, lerp(Rift.Deep, Rift.Bg, 0.7f), Rift.Bg)))) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp)) {
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(actions.close) { Icon(Icons.Rounded.KeyboardArrowDown, "Close", Modifier.size(30.dp)) }

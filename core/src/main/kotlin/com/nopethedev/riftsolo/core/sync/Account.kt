@@ -32,7 +32,9 @@ data class Account(
 class AccountStore(dir: File) {
     private val file = File(dir, "account.json")
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
-    private val _account = MutableStateFlow(runCatching { json.decodeFromString(Account.serializer(), file.readText()) }.getOrDefault(Account()))
+    private val _account = MutableStateFlow(runCatching { json.decodeFromString(Account.serializer(), file.readText()) }.getOrDefault(Account())
+        // Installs from before there was a default server saved an empty one: give them the default.
+        .let { if (it.serverUrl.isBlank()) it.copy(serverUrl = RiftServer.DEFAULT_URL) else it })
     val account: StateFlow<Account> = _account.asStateFlow()
 
     fun update(block: (Account) -> Account) {

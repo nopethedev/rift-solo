@@ -37,7 +37,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
@@ -58,6 +58,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -69,6 +70,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -117,6 +119,7 @@ fun App(app: DesktopState) {
         )
     } }
 
+    SideEffect { Rift.use(settings.accent, settings.background) }
     RiftTheme {
         if (expanded) FullscreenPlayer(app, player.current?.id in likedIds)
         else Column(Modifier.fillMaxSize().background(Rift.Side)) {
@@ -136,6 +139,7 @@ fun App(app: DesktopState) {
                         } ?: Text("Playlist not found", Modifier.padding(24.dp))
                         is Screen.ArtistS -> ArtistView(ctx, s.name)
                         is Screen.AlbumS -> AlbumView(ctx, s.album)
+                        Screen.Profile -> ProfileView(app)
                         Screen.Settings -> SettingsView(app)
                     }
                 }
@@ -189,7 +193,7 @@ private fun Sidebar(app: DesktopState, screen: Screen, playlists: List<com.nopet
             }
             SideItem(Icons.Rounded.Home, "Home", screen == Screen.Home) { app.go(Screen.Home) }
             SideItem(Icons.Rounded.Search, "Search", screen == Screen.Search) { app.go(Screen.Search) }
-            SideItem(Icons.Rounded.Settings, "Settings", screen == Screen.Settings) { app.go(Screen.Settings) }
+            SideItem(Icons.Rounded.Person, "Profile", screen == Screen.Profile || screen == Screen.Settings) { app.go(Screen.Profile) }
         }
         Spacer(Modifier.height(8.dp))
         Column(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(Rift.Bg).padding(10.dp)) {
@@ -225,7 +229,7 @@ private fun HomeView(c: Ctx) {
     val disc by c.app.discovery.collectAsState()
     val recent by c.app.library.library.collectAsState()
     val name = c.app.settings.collectAsState().value.name
-    LazyColumn(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF2A1A52), Rift.Bg), 0f, 700f)), contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp)) {
+    LazyColumn(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Rift.Glow, Rift.Bg), 0f, 700f)), contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp)) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 16.dp)) {
                 val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
@@ -311,7 +315,7 @@ private fun SearchView(c: Ctx) {
 
 @Composable
 private fun Header(title: String, subtitle: String, image: String?, seed: String, circle: Boolean, kind: String, actions: @Composable () -> Unit) {
-    Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xFF3B2470), Rift.Bg))).padding(24.dp), verticalAlignment = Alignment.Bottom) {
+    Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(lerp(Rift.Deep, Rift.Bg, 0.25f), Rift.Bg))).padding(24.dp), verticalAlignment = Alignment.Bottom) {
         Artwork(image, seed, 200.dp, corner = if (circle) 100.dp else 8.dp)
         Spacer(Modifier.width(24.dp))
         Column {
@@ -545,10 +549,10 @@ private fun WelcomeDialog(app: DesktopState) {
     AlertDialog({}, containerColor = Rift.Surface, title = { Text("Welcome to Rift Solo") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.width(380.dp)) {
-                Text("Search through public Lavalink nodes and play straight from the source. Already use Rift Solo on your phone? Sign in under Settings to bring your library over.", color = Rift.Muted)
+                Text("Search through public Lavalink nodes and play straight from the source. Already use Rift Solo on your phone? Sign in under Profile to bring your library over.", color = Rift.Muted)
                 OutlinedTextField(name, { name = it }, label = { Text("What should we call you?") }, singleLine = true)
             }
         },
         confirmButton = { Button({ app.updateSettings { it.copy(onboarded = true, name = name.trim()) }; app.loadHome(refresh = true) }, colors = ButtonDefaults.buttonColors(containerColor = Rift.Accent)) { Text("Start listening") } },
-        dismissButton = { TextButton({ app.updateSettings { it.copy(onboarded = true, name = name.trim()) }; app.go(Screen.Settings); app.openAuth(false) }) { Text("Sign in instead") } })
+        dismissButton = { TextButton({ app.updateSettings { it.copy(onboarded = true, name = name.trim()) }; app.go(Screen.Profile); app.openAuth(false) }) { Text("Sign in instead") } })
 }

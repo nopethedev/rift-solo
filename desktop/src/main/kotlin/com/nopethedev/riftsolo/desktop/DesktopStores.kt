@@ -44,6 +44,8 @@ class DesktopSettingsStore(dir: File) {
         val lyricsSource: String = "auto",
         val volume: Int = 80,
         val nowPlayingPanel: Boolean = true,
+        val accent: String = "violet",
+        val background: String = "dark",
     )
 
     private val file = File(dir, "settings.json")
@@ -52,6 +54,7 @@ class DesktopSettingsStore(dir: File) {
     private fun Saved.toSettings() = Settings(
         onboarded = onboarded, name = name, avatar = avatar, genres = genres, engine = EngineChoice.of(engine), providers = providers,
         allowAllSongs = allowAllSongs, nodes = LavalinkPresets.merge(nodes), discordPresence = discordPresence, lyricsSource = lyricsSource,
+        accent = accent, background = background,
     )
 
     private var saved = load()
@@ -65,7 +68,8 @@ class DesktopSettingsStore(dir: File) {
         _settings.update(block)
         val s = _settings.value
         saved = saved.copy(onboarded = s.onboarded, name = s.name, avatar = s.avatar, genres = s.genres, engine = s.engine.id, providers = s.providers,
-            allowAllSongs = s.allowAllSongs, nodes = s.nodes, discordPresence = s.discordPresence, lyricsSource = s.lyricsSource)
+            allowAllSongs = s.allowAllSongs, nodes = s.nodes, discordPresence = s.discordPresence, lyricsSource = s.lyricsSource,
+            accent = s.accent, background = s.background)
         write()
     }
 

@@ -135,14 +135,22 @@ class PlayerController(
                     .setMediaMetadata(MediaMetadata.Builder().setTitle(track.title).setArtist(track.artist).setArtworkUri(track.artworkUrl?.toUri()).build())
                     .build()
                 withController { c -> c.setMediaItem(item, startAt); c.prepare(); c.play() }
-                if (startAt == 0L) { library.played(track); library.listen(track, Listen.STARTED); listening = track }
+                if (startAt == 0L) { library.played(track); library.listen(track, Listen.STARTED) }
+                listening = track
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 _state.update { it.copy(loading = false, error = e.message ?: "Couldn't play this song") }
             }
         }
     }
 
-    fun toggle() = withController { if (it.isPlaying) it.pause() else if (it.mediaItemCount > 0) it.play() else _state.value.current?.let { t -> load(t, 0) } }
+    // Nothing loaded yet (a song restored from last time): load it where it was left off.
+    fun toggle() = withController { if (it.isPlaying) it.pause() else if (it.mediaItemCount > 0) it.play() else _state.value.current?.let { t -> retried = false; load(t, _state.value.positionMs) } }
+
+    /** Shows the last session's song, paused, without loading audio until play is pressed. */
+    fun restore(queue: List<Track>, index: Int, positionMs: Long) {
+        if (index !in queue.indices || _state.value.current != null) return
+        _state.update { PlayerState(queue = queue, index = index, positionMs = positionMs.coerceAtLeast(0), durationMs = queue[index].durationSec * 1000L) }
+    }
     fun seekTo(ms: Long) { _state.update { it.copy(positionMs = ms) }; withController { it.seekTo(ms) } }
 
     fun next(fromEnd: Boolean = false) {

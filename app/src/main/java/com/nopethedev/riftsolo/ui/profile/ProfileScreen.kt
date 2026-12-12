@@ -1,6 +1,19 @@
 package com.nopethedev.riftsolo.ui.profile
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.IconButton
+import com.nopethedev.riftsolo.core.theme.Themes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -79,7 +92,7 @@ data class ProfileState(
     val nodeStatus: Map<String, NodeStatus> = emptyMap(),
     val components: Map<ComponentId, ComponentState> = emptyMap(),
     val allowAllSongs: Boolean = false,
-    val version: String = "0.5.1",
+    val version: String = "1.1-beta",
     val taste: TasteProfile = TasteProfile(),
     val batteryUnrestricted: Boolean = true,
     val notificationsAllowed: Boolean = true,
@@ -87,6 +100,8 @@ data class ProfileState(
     val account: AccountUi = AccountUi(),
     val liquidGlass: Boolean = false,
     val lyricsSource: String = "auto",
+    val accent: String = "violet",
+    val background: String = "dark",
 )
 
 class ProfileActions(
@@ -102,14 +117,24 @@ class ProfileActions(
     val account: AccountActions = AccountActions(),
     val liquidGlass: (Boolean) -> Unit = {},
     val lyricsSource: (String) -> Unit = {},
+    val accent: (String) -> Unit = {},
+    val background: (String) -> Unit = {},
+    val openSettings: () -> Unit = {},
+    val closeSettings: () -> Unit = {},
+    val openLink: (String) -> Unit = {},
 )
+
+const val GITHUB_URL = "https://github.com/nopethedev/rift-solo"
+
+/** "1.1-beta" → "Beta 1.1". */
+fun prettyVersion(v: String) = if (v.endsWith("-beta")) "Beta ${v.removeSuffix("-beta")}" else v
 
 @Composable
 fun ProfileScreen(state: ProfileState, actions: ProfileActions, contentPadding: PaddingValues, modifier: Modifier = Modifier) {
     LazyColumn(modifier.fillMaxSize(), contentPadding = contentPadding) {
         item {
             Column(
-                Modifier.fillMaxWidth().drawBehind { drawRect(Brush.verticalGradient(listOf(Color(0xFF4C1D95), Rift.Bg))) }.statusBarsPadding().padding(20.dp),
+                Modifier.fillMaxWidth().drawBehind { drawRect(Brush.verticalGradient(listOf(Rift.Deep, Rift.Bg))) }.statusBarsPadding().padding(20.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Avatar(state.avatar, 88.dp)
@@ -133,6 +158,44 @@ fun ProfileScreen(state: ProfileState, actions: ProfileActions, contentPadding: 
             AccountCard(state.account, actions.account, Modifier.padding(horizontal = 16.dp))
         }
         item { TasteSection(state.taste) }
+        item {
+            Column(Modifier.padding(horizontal = 16.dp).padding(top = 24.dp)) {
+                NavRow(Icons.Rounded.Settings, "Settings", "Theme, playback, Lavalink nodes, cache", actions.openSettings)
+            }
+        }
+        item {
+            Header(Icons.Rounded.Info, "About")
+            Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Rift.Surface).padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Logo(24.dp, 18.sp)
+                    Spacer(Modifier.weight(1f))
+                    Text(prettyVersion(state.version), Modifier.clip(RoundedCornerShape(50)).background(Rift.Accent.copy(alpha = 0.2f)).padding(horizontal = 10.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.labelMedium, color = Rift.AccentPale)
+                }
+                Spacer(Modifier.height(10.dp))
+                Text("The lightweight, portable Rift. Search through Lavalink nodes, play straight from the source, and keep your likes and playlists in sync between your phone and PC. Free and open source.",
+                    style = MaterialTheme.typography.bodySmall, color = Rift.Muted)
+                Spacer(Modifier.height(12.dp))
+                NavRow(Icons.Rounded.Code, "GitHub", "nopethedev/rift-solo · source, releases, issues", { actions.openLink(GITHUB_URL) }, external = true)
+                NavRow(Icons.Rounded.BugReport, "Report a bug", "Opens an issue on GitHub", { actions.openLink("$GITHUB_URL/issues/new") }, external = true)
+            }
+        }
+    }
+}
+
+@Composable
+fun SettingsScreen(state: ProfileState, actions: ProfileActions, contentPadding: PaddingValues, modifier: Modifier = Modifier) {
+    LazyColumn(modifier.fillMaxSize(), contentPadding = contentPadding) {
+        item {
+            Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(actions.closeSettings) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
+                Text("Settings", style = MaterialTheme.typography.headlineSmall)
+            }
+        }
+        item {
+            Header(Icons.Rounded.Palette, "Theme")
+            ThemePicker(state.accent, state.background, actions.accent, actions.background)
+        }
         item {
             Header(Icons.Rounded.AutoAwesome, "Appearance")
             Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -219,13 +282,66 @@ fun ProfileScreen(state: ProfileState, actions: ProfileActions, contentPadding: 
             }
         }
         item {
-            HorizontalDivider(Modifier.padding(top = 24.dp), color = Rift.Line)
-            Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Logo(24.dp, 18.sp)
-                Spacer(Modifier.height(6.dp))
-                Text("Version ${state.version} · the lightweight, portable Rift", style = MaterialTheme.typography.bodySmall, color = Rift.Muted)
+            Text("Rift Solo ${prettyVersion(state.version)}", Modifier.fillMaxWidth().padding(24.dp), style = MaterialTheme.typography.bodySmall, color = Rift.Muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        }
+    }
+}
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun ThemePicker(accent: String, background: String, onAccent: (String) -> Unit, onBackground: (String) -> Unit) {
+    Column(Modifier.padding(horizontal = 16.dp)) {
+        Text("Accent colour", style = MaterialTheme.typography.labelLarge, color = Rift.Muted)
+        Spacer(Modifier.height(10.dp))
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Themes.accents.forEach { a ->
+                val on = a.id == accent
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(56.dp).clip(RoundedCornerShape(12.dp)).clickable { onAccent(a.id) }.padding(vertical = 4.dp)) {
+                    Box(
+                        Modifier.size(40.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Color(a.light), Color(a.dark))))
+                            .then(if (on) Modifier.border(2.dp, Color.White, CircleShape) else Modifier),
+                        contentAlignment = Alignment.Center,
+                    ) { if (on) Icon(Icons.Rounded.Check, null, Modifier.size(20.dp), tint = Color.White) }
+                    Spacer(Modifier.height(4.dp))
+                    Text(a.label, style = MaterialTheme.typography.labelSmall, color = if (on) Rift.Text else Rift.Muted)
+                }
             }
         }
+        Spacer(Modifier.height(16.dp))
+        Text("Background", style = MaterialTheme.typography.labelLarge, color = Rift.Muted)
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Themes.backgrounds.forEach { b ->
+                val on = b.id == background
+                Column(
+                    Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(Color(b.bg)).border(if (on) 2.dp else 1.dp, if (on) Rift.Accent else Rift.Line, RoundedCornerShape(12.dp))
+                        .clickable { onBackground(b.id) }.padding(10.dp),
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Box(Modifier.size(14.dp).clip(CircleShape).background(Color(b.surface)))
+                        Box(Modifier.size(14.dp).clip(CircleShape).background(Color(b.surface2)))
+                        Box(Modifier.size(14.dp).clip(CircleShape).background(Rift.Accent))
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(b.label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NavRow(icon: ImageVector, title: String, sub: String, onClick: () -> Unit, external: Boolean = false) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(vertical = 10.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(Rift.Accent.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(22.dp), tint = Rift.AccentLight)
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(sub, style = MaterialTheme.typography.bodySmall, color = Rift.Muted, maxLines = 1)
+        }
+        Icon(if (external) Icons.AutoMirrored.Rounded.OpenInNew else Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(20.dp), tint = Rift.Muted)
     }
 }
 

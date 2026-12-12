@@ -110,8 +110,8 @@ class ScreenshotTest {
         CollectionScreen("Liked Songs", "Alex · 5 songs", library.liked, Brush.linearGradient(listOf(Color(0xFF4F46E5), Color(0xFFA78BFA))), songs[0].id, library.liked.map { it.id }.toSet(), {}, {}, {}, {}, pad)
     }
     private val taste = com.nopethedev.riftsolo.core.taste.Taste.build(library.copy(stats = songs.associate { it.id to com.nopethedev.riftsolo.core.data.ListenStat(plays = 3, completes = 2, lastAt = System.currentTimeMillis(), track = it) }), settings.genres)
-    @Test fun profile() = main("12_profile", Tab.PROFILE) { pad ->
-        ProfileScreen(profileState(settings.copy(engine = EngineChoice.LAVALINK, nodes = nodes, allowAllSongs = true), library, ready + (ComponentId.LAVALINK to ComponentState.Ready("1 of 2 online · Lavalink 4.5.4")), nodeStatus)
+    @Test fun settings() = main("12_settings", Tab.PROFILE) { pad ->
+        com.nopethedev.riftsolo.ui.profile.SettingsScreen(profileState(settings.copy(engine = EngineChoice.LAVALINK, nodes = nodes, allowAllSongs = true), library, ready + (ComponentId.LAVALINK to ComponentState.Ready("1 of 2 online · Lavalink 4.5.4")), nodeStatus)
             .copy(taste = taste, batteryUnrestricted = false, cacheBytes = 2_400_000), ProfileActions(), pad)
     }
     @Test fun playlist() = main("15_playlist", Tab.LIBRARY) { pad ->
@@ -163,5 +163,12 @@ class ScreenshotTest {
     @Test fun profileAccount() = main("21_profile_account", Tab.PROFILE) { pad ->
         ProfileScreen(profileState(settings.copy(allowAllSongs = true), library, ready).copy(taste = taste, cacheBytes = 2_400_000,
             account = com.nopethedev.riftsolo.ui.profile.AccountUi("https://rift.example.com", "alex@example.com", "Alex", lastSyncAt = System.currentTimeMillis() - 120_000)), ProfileActions(), pad)
+    }
+    @Test fun profile() = main("22_profile", Tab.PROFILE) { pad -> ProfileScreen(profileState(settings, library, ready).copy(taste = taste, version = "1.1-beta"), ProfileActions(), pad) }
+    @Test fun themed() {
+        // Settings → Theme: pink accent on true black.
+        com.nopethedev.riftsolo.ui.theme.Rift.use("pink", "black")
+        try { main("23_theme_pink", Tab.PROFILE) { pad -> com.nopethedev.riftsolo.ui.profile.SettingsScreen(profileState(settings, library, ready).copy(accent = "pink", background = "black"), ProfileActions(), pad) } }
+        finally { com.nopethedev.riftsolo.ui.theme.Rift.use("violet", "dark") }
     }
 }

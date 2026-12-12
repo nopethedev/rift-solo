@@ -59,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
@@ -71,7 +72,7 @@ import com.nopethedev.riftsolo.desktop.LyricsState
 @Composable
 fun coverColor(app: DesktopState): Color {
     val c by app.coverColor.collectAsState()
-    val target = c?.let { Color(it) } ?: Color(0xFF3B2470)
+    val target = c?.let { Color(it) } ?: lerp(Rift.Deep, Rift.Bg, 0.25f)
     return animateColorAsState(target, tween(600)).value
 }
 

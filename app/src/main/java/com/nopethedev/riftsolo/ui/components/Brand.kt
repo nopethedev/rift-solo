@@ -101,4 +101,4 @@ fun Avatar(avatar: String, size: Dp, modifier: Modifier = Modifier) {
     ) { Icon(AVATAR_ICONS[icon] ?: Icons.Rounded.Headphones, null, Modifier.size(size * 0.55f), tint = Color.White) }
 }
 
-val SoloGradient = Brush.linearGradient(listOf(Rift.AccentLight, Rift.AccentDark))
+val SoloGradient get() = Brush.linearGradient(listOf(Rift.AccentLight, Rift.AccentDark))

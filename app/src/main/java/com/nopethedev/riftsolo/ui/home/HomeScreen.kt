@@ -80,7 +80,7 @@ class HomeActions(
 fun HomeScreen(state: HomeState, actions: HomeActions, contentPadding: PaddingValues, modifier: Modifier = Modifier) {
     LazyColumn(
         modifier.fillMaxSize().drawBehind {
-            drawRect(Brush.verticalGradient(listOf(Color(0xFF2A1A52), Rift.Bg), 0f, size.height * 0.35f))
+            drawRect(Brush.verticalGradient(listOf(Rift.Glow, Rift.Bg), 0f, size.height * 0.35f))
         },
         contentPadding = contentPadding,
     ) {

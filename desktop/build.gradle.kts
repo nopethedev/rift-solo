@@ -12,7 +12,7 @@ plugins {
 java { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 
-val appVersion = "0.5.1"
+val appVersion = "1.1-beta"
 
 dependencies {
     implementation(project(":core"))
@@ -35,8 +35,9 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Dmg, TargetFormat.Deb, TargetFormat.Rpm)
             packageName = "Rift Solo"
-            // Installers need MAJOR >= 1 (macOS refuses 0.x); the app shows [appVersion].
-            packageVersion = "1." + appVersion.substringAfter('.')
+            // Installers need plain numbers with MAJOR >= 1 (macOS refuses 0.x); the app shows [appVersion]. The 0.x builds were
+            // packaged as 1.x, so 1.x is packaged as 2.x to keep upgrading over them (installers refuse a lower version).
+            packageVersion = appVersion.substringBefore('-').split('.').map(String::toInt).let { v -> listOf(v[0] + 1, v.getOrElse(1) { 0 }, v.getOrElse(2) { 0 }) }.joinToString(".")
             description = "Music player: search through Lavalink nodes, play straight from the source"
             vendor = "nopethedev"
             licenseFile.set(rootProject.file("LICENSE"))
@@ -55,5 +56,6 @@ tasks.named<ProcessResources>("processResources") {
     val discordAppId = listOf(findProperty("discordAppId") as String?, System.getenv("DISCORD_APP_ID"))
         .firstOrNull { !it.isNullOrBlank() } ?: "1574476128092168213"
     inputs.property("discordAppId", discordAppId)
+    inputs.property("version", appVersion)
     filesMatching("rift-solo.properties") { expand("version" to appVersion, "discordAppId" to discordAppId) }
 }

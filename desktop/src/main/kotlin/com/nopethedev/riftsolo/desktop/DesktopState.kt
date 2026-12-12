@@ -60,6 +60,7 @@ sealed interface Screen {
     data object Search : Screen
     data object Liked : Screen
     data object Recent : Screen
+    data object Profile : Screen
     data object Settings : Screen
     data class PlaylistS(val id: String) : Screen
     data class ArtistS(val name: String) : Screen

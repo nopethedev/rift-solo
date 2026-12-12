@@ -44,6 +44,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import com.nopethedev.riftsolo.core.theme.Themes
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -55,30 +57,49 @@ import com.nopethedev.riftsolo.core.Track
 import com.nopethedev.riftsolo.core.formatDuration
 import kotlin.math.abs
 
+/** The window's colours. Accent and background follow Settings → Theme ([use]); composables reading them redraw on a change. */
 object Rift {
-    // Spotify-like: a black window with dark grey panels on it.
-    val Bg = Color(0xFF121216)
-    val Side = Color(0xFF000000)
-    val Surface = Color(0xFF1C1C22)
-    val Surface2 = Color(0xFF27272F)
-    val Line = Color(0xFF34343E)
-    val Accent = Color(0xFF8B5CF6)
-    val AccentDark = Color(0xFF6D28D9)
-    val AccentLight = Color(0xFFA78BFA)
+    // Spotify-like: a black window with dark grey panels on it. Per background: side, bg, surface, surface2, line.
+    private val backgrounds = mapOf(
+        "dark" to listOf(0xFF000000, 0xFF121216, 0xFF1C1C22, 0xFF27272F, 0xFF34343E),
+        "black" to listOf(0xFF000000, 0xFF08080A, 0xFF131317, 0xFF1D1D23, 0xFF2A2A32),
+        "dim" to listOf(0xFF0E0E12, 0xFF1B1B22, 0xFF26262E, 0xFF31313B, 0xFF3E3E4A),
+    )
+    private var accent by mutableStateOf(Themes.accents[0])
+    private var bgId by mutableStateOf("dark")
+    private val bgs get() = backgrounds[bgId] ?: backgrounds.getValue("dark")
+
+    fun use(accentId: String, backgroundId: String) {
+        if (accent.id != accentId) accent = Themes.accent(accentId)
+        if (bgId != backgroundId) bgId = if (backgroundId in backgrounds) backgroundId else "dark"
+    }
+
+    val Side get() = Color(bgs[0])
+    val Bg get() = Color(bgs[1])
+    val Surface get() = Color(bgs[2])
+    val Surface2 get() = Color(bgs[3])
+    val Line get() = Color(bgs[4])
+    val Accent get() = Color(accent.accent)
+    val AccentDark get() = Color(accent.dark)
+    val AccentLight get() = Color(accent.light)
+    val AccentPale get() = Color(accent.pale)
+    /** Deep accent tint for header glows. */
+    val Deep get() = Color(accent.deep)
+    val Glow get() = lerp(Color(accent.deep), Bg, 0.45f)
     val Muted = Color(0xFF9A9AB2)
     val Text = Color(0xFFF3F3FA)
     val Success = Color(0xFF34D399)
     val Danger = Color(0xFFF87171)
 }
 
-private val scheme = darkColorScheme(
+private fun scheme() = darkColorScheme(
     primary = Rift.Accent, onPrimary = Color.White, secondary = Rift.AccentLight, background = Rift.Bg, onBackground = Rift.Text,
     surface = Rift.Bg, onSurface = Rift.Text, surfaceVariant = Rift.Surface2, onSurfaceVariant = Rift.Muted, surfaceContainer = Rift.Surface,
-    surfaceContainerHigh = Rift.Surface2, surfaceContainerHighest = Color(0xFF2A2A3F), outline = Rift.Line, error = Rift.Danger,
+    surfaceContainerHigh = Rift.Surface2, surfaceContainerHighest = lerp(Rift.Surface2, Rift.Line, 0.5f), outline = Rift.Line, error = Rift.Danger,
 )
 
 @Composable
-fun RiftTheme(content: @Composable () -> Unit) = MaterialTheme(colorScheme = scheme, typography = Typography()) {
+fun RiftTheme(content: @Composable () -> Unit) = MaterialTheme(colorScheme = scheme(), typography = Typography()) {
     CompositionLocalProvider(LocalContentColor provides Rift.Text, content = content)
 }
 

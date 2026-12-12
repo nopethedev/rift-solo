@@ -9,6 +9,10 @@ import com.nopethedev.riftsolo.core.engine.EngineHub
 import com.nopethedev.riftsolo.core.engine.LavalinkEngine
 import com.nopethedev.riftsolo.core.engine.NewPipeEngine
 import com.nopethedev.riftsolo.core.player.PlayerController
+import com.nopethedev.riftsolo.core.player.PlaybackSessionStore
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -42,9 +46,20 @@ class RiftSoloApp : Application() {
     val recommender by lazy { Recommender(engines) }
     /** Rebuilt from the library on demand: cheap (a few thousand entries at most). */
     suspend fun taste(): TasteProfile = Taste.build(library.library.value, settings.current().genres)
+    val playbackSession by lazy { PlaybackSessionStore(filesDir) }
     val player by lazy {
         PlayerController(this, engines, library, scope).apply {
             autoplay = { last, queue -> recommender.next(last, queue, taste()) }
+            // Open on the last song, paused; then keep what's playing saved (every few seconds while it plays).
+            val last = playbackSession.load()
+            restore(last.queue, last.index, last.positionMs)
+            @OptIn(kotlinx.coroutines.FlowPreview::class)
+            scope.launch(Dispatchers.IO) {
+                state.drop(1).distinctUntilChanged { a, b -> a.queue == b.queue && a.index == b.index && a.isPlaying == b.isPlaying && a.positionMs / 5000 == b.positionMs / 5000 }
+                    .sample(1500).collect { if (it.current != null) playbackSession.save(it) }
+            }
         }
     }
+    /** Called when the app goes to the background, so the exact position is kept. */
+    fun saveSession() { player.state.value.takeIf { it.current != null }?.let { s -> scope.launch(Dispatchers.IO) { playbackSession.save(s) } } }
 }

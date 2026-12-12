@@ -7,34 +7,54 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.nopethedev.riftsolo.core.theme.Themes
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-/** Rift's palette (src/app/globals.css): near-black background, violet accent. */
+/**
+ * Rift's palette (src/app/globals.css): near-black background, violet accent. The accent and background follow the
+ * theme picked in Settings → Appearance ([use]); reading them in a composable or draw block redraws it on a change.
+ */
 object Rift {
-    val Bg = Color(0xFF0B0B12)
-    val Surface = Color(0xFF181824)
-    val Surface2 = Color(0xFF212133)
-    val Line = Color(0xFF2A2A3D)
-    val Accent = Color(0xFF8B5CF6)
-    val AccentDark = Color(0xFF6D28D9)
-    val AccentLight = Color(0xFFA78BFA)
-    val AccentPale = Color(0xFFC4B5FD)
+    private var accent by mutableStateOf(Themes.accents[0])
+    private var bgPreset by mutableStateOf(Themes.backgrounds[0])
+
+    fun use(accentId: String, backgroundId: String) {
+        if (accent.id != accentId) accent = Themes.accent(accentId)
+        if (bgPreset.id != backgroundId) bgPreset = Themes.background(backgroundId)
+    }
+
+    val Bg get() = Color(bgPreset.bg)
+    val Surface get() = Color(bgPreset.surface)
+    val Surface2 get() = Color(bgPreset.surface2)
+    val Line get() = Color(bgPreset.line)
+    val Accent get() = Color(accent.accent)
+    val AccentDark get() = Color(accent.dark)
+    val AccentLight get() = Color(accent.light)
+    val AccentPale get() = Color(accent.pale)
+    /** Deep accent tint behind the profile header and the now playing screen. */
+    val Deep get() = Color(accent.deep)
+    /** A softer tint for the home screen's header glow. */
+    val Glow get() = lerp(Color(accent.deep), Bg, 0.45f)
     val Muted = Color(0xFF9A9AB2)
     val Text = Color(0xFFF3F3FA)
     val Success = Color(0xFF34D399)
     val Danger = Color(0xFFF87171)
 }
 
-private val scheme = darkColorScheme(
+private fun scheme() = darkColorScheme(
     primary = Rift.Accent,
     onPrimary = Color.White,
     primaryContainer = Rift.AccentDark,
     onPrimaryContainer = Color.White,
     secondary = Rift.AccentLight,
-    onSecondary = Color(0xFF1E1033),
-    secondaryContainer = Color(0xFF2E1F55),
+    onSecondary = lerp(Rift.Deep, Color.Black, 0.6f),
+    secondaryContainer = lerp(Rift.Deep, Rift.Bg, 0.5f),
     onSecondaryContainer = Rift.AccentPale,
     tertiary = Rift.AccentPale,
     background = Rift.Bg,
@@ -43,13 +63,13 @@ private val scheme = darkColorScheme(
     onSurface = Rift.Text,
     surfaceVariant = Rift.Surface2,
     onSurfaceVariant = Rift.Muted,
-    surfaceContainerLowest = Color(0xFF07070C),
-    surfaceContainerLow = Color(0xFF12121B),
+    surfaceContainerLowest = lerp(Rift.Bg, Color.Black, 0.4f),
+    surfaceContainerLow = lerp(Rift.Bg, Rift.Surface, 0.5f),
     surfaceContainer = Rift.Surface,
     surfaceContainerHigh = Rift.Surface2,
-    surfaceContainerHighest = Color(0xFF2A2A3F),
+    surfaceContainerHighest = lerp(Rift.Surface2, Rift.Line, 0.6f),
     outline = Rift.Line,
-    outlineVariant = Color(0xFF1F1F2E),
+    outlineVariant = lerp(Rift.Surface, Rift.Line, 0.4f),
     error = Rift.Danger,
 )
 
@@ -68,7 +88,7 @@ private val type = Typography(
 )
 
 @Composable
-fun RiftSoloTheme(content: @Composable () -> Unit) = MaterialTheme(colorScheme = scheme, typography = type) {
+fun RiftSoloTheme(content: @Composable () -> Unit) = MaterialTheme(colorScheme = scheme(), typography = type) {
     // Screens draw on Rift.Bg without a Surface, so set the default text / icon colour here.
     CompositionLocalProvider(LocalContentColor provides Rift.Text, content = content)
 }

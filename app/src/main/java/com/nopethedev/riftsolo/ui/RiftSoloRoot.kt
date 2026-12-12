@@ -101,6 +101,7 @@ import com.nopethedev.riftsolo.ui.player.NowPlayingScreen
 import com.nopethedev.riftsolo.ui.player.PlayerActions
 import com.nopethedev.riftsolo.ui.profile.ProfileActions
 import com.nopethedev.riftsolo.ui.profile.ProfileScreen
+import com.nopethedev.riftsolo.ui.profile.SettingsScreen
 import com.nopethedev.riftsolo.ui.profile.ProfileState
 import com.nopethedev.riftsolo.ui.search.SearchActions
 import com.nopethedev.riftsolo.ui.search.SearchScreen
@@ -146,6 +147,8 @@ fun RiftSoloRoot(vm: AppViewModel) {
         if (Build.VERSION.SDK_INT >= 33) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) else Battery.open(context, Battery.appDetailsIntent(context))
     }
     val s = settings
+    // Theme picked in Settings → Appearance.
+    SideEffect { s?.let { Rift.use(it.accent, it.background) } }
     if (s == null) {
         Box(Modifier.fillMaxSize().background(Rift.Bg), contentAlignment = Alignment.Center) { Spinner(Modifier.size(40.dp)) }
         return
@@ -207,15 +210,18 @@ fun RiftSoloRoot(vm: AppViewModel) {
     var newPlaylist by remember { mutableStateOf(false) }
     var addTarget by remember { mutableStateOf<Track?>(null) }
     var editProfile by remember { mutableStateOf(false) }
+    var settingsOpen by rememberSaveable { mutableStateOf(false) }
+    val appVersion = remember { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "dev" }
     val likedIds = library.liked.map { it.id }.toSet()
 
     BackHandler(pages.isNotEmpty() && !nowPlaying) { pages = pages.dropLast(1) }
     BackHandler(collection != null && pages.isEmpty() && !nowPlaying) { collection = null }
-    BackHandler(tab != Tab.HOME && collection == null && !nowPlaying) { tab = Tab.HOME }
+    BackHandler(settingsOpen && tab == Tab.PROFILE && pages.isEmpty() && collection == null && !nowPlaying) { settingsOpen = false }
+    BackHandler(tab != Tab.HOME && collection == null && !settingsOpen && !nowPlaying) { tab = Tab.HOME }
 
     CompositionLocalProvider(LocalTrackMenu provides { t: Track -> menuFor = t }) {
     MainScaffold(
-        tab = tab, onTab = { tab = it; collection = null; pages = emptyList() }, player = player, liked = player.current?.id in likedIds,
+        tab = tab, onTab = { if (it == tab && it == Tab.PROFILE) settingsOpen = false; tab = it; collection = null; pages = emptyList() }, player = player, liked = player.current?.id in likedIds,
         playerActions = PlayerActions(toggle = vm::toggle, next = vm::next, previous = vm::previous, seek = vm::seek, like = { player.current?.let(vm::like) }, open = { nowPlaying = true }, close = { nowPlaying = false },
             lyrics = vm::toggleLyrics, more = { menuFor = player.current }),
         nowPlaying = nowPlaying, lyrics = lyrics, glass = s.liquidGlass,
@@ -275,9 +281,10 @@ fun RiftSoloRoot(vm: AppViewModel) {
                 LibraryActions(open = { collection = it }, create = { newPlaylist = true }, openProfile = { tab = Tab.PROFILE }, importSpotify = { vm.resetImport(); importing = true }),
                 pad,
             )
-            Tab.PROFILE -> ProfileScreen(
+            Tab.PROFILE -> ProfileOrSettings(settingsOpen,
                 profileState(s, library, components, nodeStatus).copy(taste = taste, batteryUnrestricted = system.batteryUnrestricted, notificationsAllowed = system.notificationsAllowed, cacheBytes = cacheBytes,
                     account = AccountUi(account.serverUrl, account.email, account.name, syncState is SyncManager.State.Syncing, account.lastSyncAt, account.lastError, account.shareCache), liquidGlass = s.liquidGlass, lyricsSource = s.lyricsSource,
+                    accent = s.accent, background = s.background, version = appVersion,
                 ).also { LaunchedEffect(Unit) { vm.refreshCacheSize() } },
                 ProfileActions(
                     engine = { e -> vm.updateSettings { it.copy(engine = e) } },
@@ -293,6 +300,10 @@ fun RiftSoloRoot(vm: AppViewModel) {
                     account = AccountActions(signUp = { vm.openAuth(true) }, signIn = { vm.openAuth(false) }, signOut = { vm.signOut() }, sync = { vm.syncNow() }, deleteAccount = { confirmDelete = true }, shareCache = vm::setShareCache),
                     liquidGlass = { on -> vm.updateSettings { it.copy(liquidGlass = on) } },
                     lyricsSource = { src -> vm.updateSettings { it.copy(lyricsSource = src) } },
+                    accent = { a -> vm.updateSettings { it.copy(accent = a) } },
+                    background = { b -> vm.updateSettings { it.copy(background = b) } },
+                    openSettings = { settingsOpen = true }, closeSettings = { settingsOpen = false },
+                    openLink = { url -> runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) } },
                 ),
                 pad,
             )
@@ -409,6 +420,10 @@ fun MainScaffold(
         }
     }
 }
+
+@Composable
+private fun ProfileOrSettings(settings: Boolean, state: ProfileState, actions: ProfileActions, pad: PaddingValues) =
+    if (settings) SettingsScreen(state, actions, pad) else ProfileScreen(state, actions, pad)
 
 sealed interface Page {
     data class ArtistP(val name: String) : Page
