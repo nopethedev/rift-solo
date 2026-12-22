@@ -12,7 +12,7 @@ plugins {
 java { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 
-val appVersion = "1.1-beta"
+val appVersion = "1.2.0-beta"
 
 dependencies {
     implementation(project(":core"))

@@ -164,7 +164,7 @@ class ScreenshotTest {
         ProfileScreen(profileState(settings.copy(allowAllSongs = true), library, ready).copy(taste = taste, cacheBytes = 2_400_000,
             account = com.nopethedev.riftsolo.ui.profile.AccountUi("https://rift.example.com", "alex@example.com", "Alex", lastSyncAt = System.currentTimeMillis() - 120_000)), ProfileActions(), pad)
     }
-    @Test fun profile() = main("22_profile", Tab.PROFILE) { pad -> ProfileScreen(profileState(settings, library, ready).copy(taste = taste, version = "1.1-beta"), ProfileActions(), pad) }
+    @Test fun profile() = main("22_profile", Tab.PROFILE) { pad -> ProfileScreen(profileState(settings, library, ready).copy(taste = taste, version = "1.2.0-beta"), ProfileActions(), pad) }
     @Test fun themed() {
         // Settings → Theme: pink accent on true black.
         com.nopethedev.riftsolo.ui.theme.Rift.use("pink", "black")

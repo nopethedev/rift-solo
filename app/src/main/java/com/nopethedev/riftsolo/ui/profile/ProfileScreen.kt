@@ -94,7 +94,7 @@ data class ProfileState(
     val nodeStatus: Map<String, NodeStatus> = emptyMap(),
     val components: Map<ComponentId, ComponentState> = emptyMap(),
     val allowAllSongs: Boolean = false,
-    val version: String = "1.1-beta",
+    val version: String = "1.2.0-beta",
     val taste: TasteProfile = TasteProfile(),
     val batteryUnrestricted: Boolean = true,
     val notificationsAllowed: Boolean = true,
@@ -128,7 +128,7 @@ class ProfileActions(
 
 const val GITHUB_URL = "https://github.com/nopethedev/rift-solo"
 
-/** "1.1-beta" → "Beta 1.1". */
+/** "1.2.0-beta" → "Beta 1.2.0". */
 fun prettyVersion(v: String) = if (v.endsWith("-beta")) "Beta ${v.removeSuffix("-beta")}" else v
 
 @Composable

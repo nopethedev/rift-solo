@@ -52,7 +52,7 @@ import kotlinx.coroutines.launch
 
 const val GITHUB_URL = "https://github.com/nopethedev/rift-solo"
 
-/** "1.1-beta" → "Beta 1.1". */
+/** "1.2.0-beta" → "Beta 1.2.0". */
 fun prettyVersion(v: String) = if (v.endsWith("-beta")) "Beta ${v.removeSuffix("-beta")}" else v
 
 /** You: name, stats, account and taste; then Settings, then About and GitHub. */

@@ -14,8 +14,8 @@ android {
         applicationId = "com.nopethedev.riftsolo"
         minSdk = 26
         targetSdk = 36
-        versionCode = 10
-        versionName = "1.1-beta"
+        versionCode = 11
+        versionName = "1.2.0-beta"
     }
 
     // One fixed key for every build (local and GitHub Actions), so a new APK installs over the old one. Without it each

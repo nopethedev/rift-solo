@@ -48,6 +48,28 @@ class UpdaterTest {
         assertFalse(VersionCompare.parse("1.2.0").isPrerelease)
     }
 
+    @Test fun `1_2_0-beta is newer than 1_1-beta and its build tags are newer still`() {
+        assertTrue(VersionCompare.isNewer("1.2.0-beta", "1.1-beta"))
+        assertTrue(VersionCompare.isNewer("v1.2.0-beta", "1.1-beta"))
+        assertTrue(VersionCompare.isNewer("1.2.0-beta-build.1", "1.2.0-beta"))
+        assertTrue(VersionCompare.isNewer("1.2.0-beta-build.15", "1.2.0-beta"))
+        assertTrue(VersionCompare.isNewer("1.2.0-beta-build.16", "1.2.0-beta-build.15"))
+        assertFalse(VersionCompare.isNewer("1.2.0-beta", "1.2.0-beta-build.15"))
+        assertFalse(VersionCompare.isNewer("1.2.0-beta", "1.2.0-beta"))
+        assertFalse(VersionCompare.isNewer("1.2.0-beta", "1.2.0"))
+        assertTrue(VersionCompare.isNewer("1.1-beta-build.20", "1.2.0-beta") == false)
+        assertTrue(VersionCompare.parse("1.2.0-beta").isPrerelease)
+        assertTrue(VersionCompare.parse("v1.2.0-beta-build.15").isPrerelease)
+
+        val newFixture = fixture.replace("\"v1.2.0-build.42\"", "\"v1.2.0-beta-build.15\"")
+            .replace("\"prerelease\": false", "\"prerelease\": true")
+        assertNotNull(ReleaseParser.candidateFromJson("1.2.0-beta", newFixture))
+        assertNull(ReleaseParser.candidateFromJson("1.2.0-beta-build.15", newFixture))
+        assertNull(ReleaseParser.candidateFromJson("1.2.0-beta-build.16", newFixture))
+        val stableNew = fixture.replace("\"v1.2.0-build.42\"", "\"v1.2.0-build.15\"")
+        assertNotNull(ReleaseParser.candidateFromJson("1.2.0-beta", stableNew))
+    }
+
     @Test fun `picks the -android apk asset from release payload`() {
         val release = ReleaseParser.parseRelease(fixture)
         assertNotNull(release)
