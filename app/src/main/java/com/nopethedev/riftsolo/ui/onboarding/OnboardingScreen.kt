@@ -99,6 +99,7 @@ import com.nopethedev.riftsolo.ui.components.Avatar
 import com.nopethedev.riftsolo.ui.components.RMark
 import com.nopethedev.riftsolo.ui.components.Wordmark
 import com.nopethedev.riftsolo.ui.theme.Rift
+import com.nopethedev.riftsolo.ui.tv.tvFocus
 
 data class OnboardingState(
     val step: Int = 0,
@@ -259,13 +260,13 @@ private fun NameStep(state: OnboardingState, actions: OnboardingActions) {
     val (icon, color) = state.avatar.split(":").let { it[0] to it.getOrElse(1) { "violet" } }
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         AVATAR_ICONS.keys.forEach { k ->
-            Box(Modifier.size(60.dp).border(2.dp, if (k == icon) Color.White else Color.Transparent, CircleShape).padding(4.dp).clip(CircleShape).clickable { actions.avatar("$k:$color") }) { Avatar("$k:$color", 52.dp) }
+            Box(Modifier.size(60.dp).border(2.dp, if (k == icon) Rift.AccentLight else Color.Transparent, CircleShape).padding(4.dp).clip(CircleShape).tvFocus(CircleShape, tag = "avatar-$k").clickable { actions.avatar("$k:$color") }) { Avatar("$k:$color", 52.dp) }
         }
     }
     Spacer(Modifier.height(16.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         AVATAR_COLORS.forEach { (k, c) ->
-            Box(Modifier.size(28.dp).clip(CircleShape).background(Brush.linearGradient(listOf(c.first, c.second))).border(2.dp, if (k == color) Color.White else Color.Transparent, CircleShape).clickable { actions.avatar("$icon:$k") })
+            Box(Modifier.size(28.dp).clip(CircleShape).background(Brush.linearGradient(listOf(c.first, c.second))).border(2.dp, if (k == color) Rift.AccentLight else Color.Transparent, CircleShape).tvFocus(CircleShape).clickable { actions.avatar("$icon:$k") })
         }
     }
 }
@@ -277,7 +278,7 @@ private fun TasteStep(state: OnboardingState, actions: OnboardingActions) {
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(18.dp), maxItemsInEachRow = 3) {
         GENRES.forEach { g ->
             val on = g.id in state.genres
-            Column(Modifier.width(96.dp).clip(RoundedCornerShape(8.dp)).clickable { actions.genre(g.id) }, horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.width(96.dp).clip(RoundedCornerShape(8.dp)).tvFocus(RoundedCornerShape(10.dp), tag = "genre-${g.id}", register = true).clickable { actions.genre(g.id) }, horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.size(92.dp)) {
                     Box(Modifier.fillMaxSize().clip(CircleShape).background(Brush.linearGradient(listOf(Color(g.colors.first), Color(g.colors.second)))).graphicsLayer { alpha = if (on) 1f else 0.85f })
                     GeneratedArt("genre-${g.id}", Modifier.fillMaxSize().clip(CircleShape).graphicsLayer { alpha = 0.35f })
@@ -377,7 +378,7 @@ const val CONSENT_TEXT = "Songs come from public sources like YouTube and SoundC
 /** Rift's "attested" licence policy, as a checkbox: required before anything plays. */
 @Composable
 fun ConsentCard(checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onChange(!checked) }.padding(vertical = 6.dp)) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).tvFocus(RoundedCornerShape(12.dp), tag = "consent", register = true).clickable { onChange(!checked) }.padding(vertical = 6.dp)) {
         Checkbox(checked, onChange, colors = CheckboxDefaults.colors(checkedColor = Color.White, checkmarkColor = Color.Black, uncheckedColor = Rift.Muted))
         Spacer(Modifier.width(6.dp))
         Column(Modifier.weight(1f).padding(top = 12.dp)) {

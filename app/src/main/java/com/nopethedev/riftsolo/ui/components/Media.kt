@@ -53,6 +53,8 @@ import coil3.compose.AsyncImage
 import com.nopethedev.riftsolo.core.Track
 import com.nopethedev.riftsolo.core.formatDuration
 import com.nopethedev.riftsolo.ui.theme.Rift
+import com.nopethedev.riftsolo.ui.tv.LocalIsTv
+import com.nopethedev.riftsolo.ui.tv.tvFocus
 import kotlin.math.abs
 import kotlin.math.sin
 
@@ -120,14 +122,16 @@ fun TrackRow(
 ) {
     val menu = LocalTrackMenu.current
     val haptic = LocalHapticFeedback.current
+    val tv = LocalIsTv.current
     Row(
         modifier.fillMaxWidth()
+            .tvFocus(RoundedCornerShape(12.dp), tag = "track-${track.id}", register = true)
             .combinedClickable(onClick = onClick, onLongClick = menu?.let { m -> { haptic.performHapticFeedback(HapticFeedbackType.LongPress); m(track) } }, onLongClickLabel = "Song options")
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = if (tv) 12.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (index != null) Text("$index", Modifier.width(28.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-        Artwork(track.artworkUrl, track.id, 52.dp)
+        Artwork(track.artworkUrl, track.id, if (tv) 68.dp else 52.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, color = if (playing) Rift.AccentLight else MaterialTheme.colorScheme.onSurface)
@@ -163,8 +167,11 @@ fun SourceBadge(source: String) {
 fun CoverCard(title: String, subtitle: String, seed: String, artworkUrl: String?, onClick: () -> Unit, modifier: Modifier = Modifier, size: Dp = 148.dp, circle: Boolean = false, track: Track? = null) {
     val menu = LocalTrackMenu.current
     val haptic = LocalHapticFeedback.current
-    Column(modifier.width(size).clip(RoundedCornerShape(8.dp)).combinedClickable(onClick = onClick, onLongClick = if (track != null && menu != null) ({ haptic.performHapticFeedback(HapticFeedbackType.LongPress); menu(track) }) else null)) {
-        Artwork(artworkUrl, seed, size, corner = if (circle) size / 2 else 8.dp)
+    val tvSize = if (LocalIsTv.current) size * 1.35f else size
+    Column(modifier.width(tvSize).clip(RoundedCornerShape(8.dp)).tvFocus(RoundedCornerShape(10.dp), tag = "cover-$seed", register = true)
+        .combinedClickable(onClick = onClick, onLongClick = if (track != null && menu != null) ({ haptic.performHapticFeedback(HapticFeedbackType.LongPress); menu(track) }) else null)
+        .padding(4.dp)) {
+        Artwork(artworkUrl, seed, tvSize, corner = if (circle) tvSize / 2 else 8.dp)
         Spacer(Modifier.height(8.dp))
         Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
         Text(subtitle, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

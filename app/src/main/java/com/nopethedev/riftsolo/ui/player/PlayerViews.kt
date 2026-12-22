@@ -64,6 +64,8 @@ import com.nopethedev.riftsolo.core.player.PlayerState
 import com.nopethedev.riftsolo.ui.components.Artwork
 import com.nopethedev.riftsolo.ui.components.SourceBadge
 import com.nopethedev.riftsolo.ui.theme.Rift
+import com.nopethedev.riftsolo.ui.tv.LocalIsTv
+import com.nopethedev.riftsolo.ui.tv.tvFocus
 
 data class PlayerActions(
     val toggle: () -> Unit = {},
@@ -115,22 +117,25 @@ private fun Long.clock() = (this / 1000).let { "%d:%02d".format(it / 60, it % 60
 @Composable
 fun MiniPlayer(state: PlayerState, liked: Boolean, actions: PlayerActions, modifier: Modifier = Modifier) {
     val t = state.current ?: return
+    val tv = LocalIsTv.current
+    val shape = RoundedCornerShape(if (tv) 14.dp else 10.dp)
     Box(
-        modifier.padding(horizontal = 8.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp))
+        modifier.padding(horizontal = 8.dp).fillMaxWidth().clip(shape)
             .background(Brush.horizontalGradient(listOf(Color(0xFF3B1F70), Color(0xFF241A40))))
+            .tvFocus(shape, tag = "mini-player", register = true)
             .clickable(onClick = actions.open)
     ) {
-        Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Artwork(t.artworkUrl, t.id, 42.dp, corner = 6.dp)
-            Spacer(Modifier.width(10.dp))
+        Row(Modifier.padding(if (tv) 12.dp else 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Artwork(t.artworkUrl, t.id, if (tv) 58.dp else 42.dp, corner = 6.dp)
+            Spacer(Modifier.width(if (tv) 14.dp else 10.dp))
             Column(Modifier.weight(1f)) {
-                Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
-                Text(state.error ?: t.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = if (state.error != null) Rift.Danger else Rift.AccentPale.copy(alpha = 0.8f))
+                Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, style = if (tv) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium)
+                Text(state.error ?: t.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = if (tv) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall, color = if (state.error != null) Rift.Danger else Rift.AccentPale.copy(alpha = 0.8f))
             }
-            IconButton(actions.like) { Icon(if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Like", tint = if (liked) Rift.AccentLight else Color.White) }
-            Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+            IconButton(actions.like, modifier = Modifier.tvFocus(CircleShape)) { Icon(if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Like", tint = if (liked) Rift.AccentLight else Color.White, modifier = Modifier.size(if (tv) 30.dp else 24.dp)) }
+            Box(Modifier.size(if (tv) 52.dp else 40.dp), contentAlignment = Alignment.Center) {
                 if (state.loading && !state.isPlaying) Spinner(Modifier.size(22.dp), Color.White, 2.dp)
-                else IconButton(actions.toggle) { Icon(if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play/pause", tint = Color.White) }
+                else IconButton(actions.toggle, modifier = Modifier.tvFocus(CircleShape)) { Icon(if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play/pause", tint = Color.White, modifier = Modifier.size(if (tv) 34.dp else 24.dp)) }
             }
         }
         val p = if (state.durationMs > 0) (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f) else 0f

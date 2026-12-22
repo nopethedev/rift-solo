@@ -50,6 +50,8 @@ import com.nopethedev.riftsolo.ui.components.Avatar
 import com.nopethedev.riftsolo.ui.components.CoverCard
 import com.nopethedev.riftsolo.ui.components.Shimmer
 import com.nopethedev.riftsolo.ui.theme.Rift
+import com.nopethedev.riftsolo.ui.tv.LocalIsTv
+import com.nopethedev.riftsolo.ui.tv.tvFocus
 
 @kotlinx.serialization.Serializable
 data class HomeRow(val id: String, val title: String, val subtitle: String = "", val tracks: List<Track> = emptyList(), val loading: Boolean = false, val error: String? = null)
@@ -86,7 +88,7 @@ fun HomeScreen(state: HomeState, actions: HomeActions, contentPadding: PaddingVa
     ) {
         item {
             Row(Modifier.statusBarsPadding().padding(start = 16.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Avatar(state.avatar, 34.dp, Modifier.clickable(onClick = actions.openProfile))
+                Avatar(state.avatar, 34.dp, Modifier.tvFocus(RoundedCornerShape(10.dp)).clickable(onClick = actions.openProfile))
                 Spacer(Modifier.width(12.dp))
                 Text("${state.greeting}${if (state.name.isNotBlank()) ", ${state.name}" else ""}", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 IconButton(actions.refresh) { Icon(Icons.Rounded.Refresh, "Refresh") }
@@ -167,7 +169,7 @@ private fun QuickGrid(state: HomeState, actions: HomeActions) {
         items.chunked(2).forEach { pair ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 pair.forEach { q ->
-                    Row(Modifier.weight(1f).height(56.dp).clip(RoundedCornerShape(6.dp)).background(Rift.Surface2).clickable(onClick = q.onClick), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.weight(1f).height(if (LocalIsTv.current) 76.dp else 56.dp).clip(RoundedCornerShape(6.dp)).background(Rift.Surface2).tvFocus(RoundedCornerShape(8.dp), tag = "quick-${q.title}", register = true).clickable(onClick = q.onClick), verticalAlignment = Alignment.CenterVertically) {
                         q.art()
                         Text(q.title, Modifier.padding(horizontal = 10.dp), style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }

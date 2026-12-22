@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,6 +46,16 @@ import com.nopethedev.riftsolo.core.Track
 import com.nopethedev.riftsolo.ui.components.GeneratedArt
 import com.nopethedev.riftsolo.ui.components.TrackRow
 import com.nopethedev.riftsolo.ui.theme.Rift
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import com.nopethedev.riftsolo.ui.tv.LocalIsTv
+import com.nopethedev.riftsolo.ui.tv.TvKeyboard
+import com.nopethedev.riftsolo.ui.tv.tvClickableFocus
+import com.nopethedev.riftsolo.ui.tv.tvFocus
 
 data class SearchState(
     val query: String = "",
@@ -72,10 +83,31 @@ class SearchActions(
 
 @Composable
 fun SearchScreen(state: SearchState, actions: SearchActions, contentPadding: PaddingValues, modifier: Modifier = Modifier) {
+    val tv = LocalIsTv.current
+    val keyboardFocus = remember { FocusRequester() }
+    if (tv) androidx.compose.runtime.LaunchedEffect(Unit) { kotlinx.coroutines.delay(120); runCatching { keyboardFocus.requestFocus() } }
     LazyColumn(modifier.fillMaxSize(), contentPadding = contentPadding) {
         item {
             Text("Search", Modifier.statusBarsPadding().padding(start = 16.dp, top = 16.dp, bottom = 12.dp), style = MaterialTheme.typography.headlineMedium)
-            TextField(
+            if (tv) {
+                Column(Modifier.padding(horizontal = 16.dp)) {
+                    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Rift.Surface2).padding(horizontal = 14.dp, vertical = 12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.Search, null, tint = Rift.AccentLight, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(state.query.ifBlank { "Use the remote keyboard below" }, style = MaterialTheme.typography.titleMedium, color = if (state.query.isBlank()) Rift.Muted else Rift.Text, maxLines = 1)
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    TvKeyboard(
+                        onKey = { actions.query(state.query + it) },
+                        onBackspace = { actions.query(state.query.dropLast(1)) },
+                        onClear = { actions.query("") },
+                        onSearch = { actions.submit() },
+                        focusRequester = keyboardFocus,
+                    )
+                }
+            } else TextField(
                 value = state.query, onValueChange = actions.query,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 placeholder = { Text("Songs, artists, or a link") },
@@ -128,7 +160,7 @@ fun SearchScreen(state: SearchState, actions: SearchActions, contentPadding: Pad
 
 @Composable
 private fun GenreTile(g: Genre, onClick: () -> Unit, modifier: Modifier) {
-    Box(modifier.height(96.dp).clip(RoundedCornerShape(8.dp)).background(Brush.linearGradient(listOf(Color(g.colors.first), Color(g.colors.second)))).clickable(onClick = onClick)) {
+    Box(modifier.height(96.dp).clip(RoundedCornerShape(8.dp)).background(Brush.linearGradient(listOf(Color(g.colors.first), Color(g.colors.second)))).clickable(onClick = onClick).tvFocus(RoundedCornerShape(8.dp))) {
         Text(g.label, Modifier.padding(12.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
         GeneratedArt(g.id, Modifier.align(Alignment.BottomEnd).padding(end = 0.dp).size(64.dp).rotate(22f).clip(RoundedCornerShape(6.dp)))
     }
