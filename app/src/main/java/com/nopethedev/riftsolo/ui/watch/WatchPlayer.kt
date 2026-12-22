@@ -1,6 +1,7 @@
 package com.nopethedev.riftsolo.ui.watch
 
 import android.net.Uri
+import android.util.Log
 import android.view.SurfaceView
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -70,14 +71,20 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import coil3.compose.AsyncImage
 import com.nopethedev.riftsolo.core.vidrift.EpisodeInfo
 import com.nopethedev.riftsolo.core.vidrift.MediaKind
 import com.nopethedev.riftsolo.core.vidrift.PlayableStream
+import com.nopethedev.riftsolo.core.vidrift.StreamDiagnostics
+import com.nopethedev.riftsolo.core.vidrift.StreamFailure
+import com.nopethedev.riftsolo.core.vidrift.VidriftClient
+import com.nopethedev.riftsolo.core.vidrift.VidriftMeta
 import com.nopethedev.riftsolo.core.vidrift.WatchTarget
 import com.nopethedev.riftsolo.ui.components.GeneratedArt
 import com.nopethedev.riftsolo.ui.components.Spinner
@@ -89,6 +96,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+
+private const val WATCH_TAG = "WatchPlayer"
 
 private fun Long.clock(): String {
     val s = (this / 1000).coerceAtLeast(0)
@@ -109,7 +118,8 @@ fun WatchPlayerScreen(
     initial: WatchTarget,
     showTitle: String,
     episodes: List<EpisodeInfo> = emptyList(),
-    resolve: suspend (WatchTarget) -> PlayableStream,
+    resolve: suspend (WatchTarget) -> List<PlayableStream>,
+    resolveFallback: suspend (WatchTarget) -> List<PlayableStream> = { emptyList() },
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -141,14 +151,25 @@ fun WatchPlayerScreen(
     var subtitlesOn by remember { mutableStateOf(true) }
     var textTracks by remember { mutableStateOf(0) }
     var showSubs by remember { mutableStateOf(false) }
+    var candidates by remember { mutableStateOf<List<PlayableStream>>(emptyList()) }
+    var candidateIndex by remember { mutableIntStateOf(0) }
+    var playIndex by remember { mutableIntStateOf(-1) }
+    var fallbackDone by remember { mutableStateOf(false) }
+    var waitingForFallback by remember { mutableStateOf(false) }
+    var failures by remember { mutableStateOf<List<StreamFailure>>(emptyList()) }
     val rootFocus = remember { FocusRequester() }
 
     fun subtitlesAvailable() = textTracks > 0 || !stream?.subtitles.isNullOrEmpty()
 
+    fun trackParameters(s: PlayableStream?): TrackSelectionParameters =
+        player.trackSelectionParameters.buildUpon()
+            .setPreferredAudioLanguage("en")
+            .setPreferredTextLanguage(VidriftMeta.preferredSubtitleLanguage(s?.subtitles.orEmpty()) ?: "en")
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subtitlesOn)
+            .build()
+
     fun applySubtitleSelection() {
-        val b = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subtitlesOn)
-        if (subtitlesOn) b.setPreferredTextLanguage(stream?.subtitles?.firstOrNull()?.language ?: "en")
-        player.trackSelectionParameters = b.build()
+        player.trackSelectionParameters = trackParameters(stream)
     }
 
     fun seekBy(deltaMs: Long) {
@@ -160,11 +181,52 @@ fun WatchPlayerScreen(
     }
 
     fun goNext() {
-        if (hasNext) { index += 1; controls = true } else player.seekTo(0)
+        if (index < targets.lastIndex) { index += 1; controls = true } else player.seekTo(0)
     }
 
     fun goPrev() {
-        if (hasPrev) { index -= 1; controls = true } else player.seekTo(0)
+        if (index > 0) { index -= 1; controls = true } else player.seekTo(0)
+    }
+
+    fun nextIndexAfterFailure(): Int? {
+        val currentUrl = stream?.url
+        var i = candidateIndex + 1
+        while (i < candidates.size) {
+            if (candidates[i].url != currentUrl) return i
+            i++
+        }
+        return null
+    }
+
+    fun streamFailure(e: PlaybackException, s: PlayableStream?): StreamFailure {
+        var url = s?.url ?: "unknown"
+        var status: Int? = null
+        var cause: Throwable? = e
+        while (cause != null) {
+            if (cause is HttpDataSource.InvalidResponseCodeException) {
+                status = cause.responseCode
+                url = cause.dataSpec.uri.toString()
+                break
+            }
+            cause = cause.cause
+        }
+        val reason = buildString {
+            append(e.errorCodeName)
+            val msg = (cause ?: e.cause)?.message
+            if (!msg.isNullOrBlank() && msg != e.errorCodeName) append(" · ").append(msg)
+        }
+        return StreamFailure(url = url, host = StreamDiagnostics.hostOf(url), httpStatus = status, reason = reason)
+    }
+
+    fun showPlayerError(list: List<StreamFailure>, note: String? = null) {
+        loading = false
+        if (list.isEmpty()) {
+            error = note ?: "Couldn't load this stream."
+            return
+        }
+        val head = if (list.size == 1) "The stream failed." else "Tried ${list.size} streams; all failed."
+        val details = list.joinToString("\n\n") { it.describe() }
+        error = head + "\n\n" + details + (if (!note.isNullOrBlank()) "\n\n$note" else "")
     }
 
     DisposableEffect(player) {
@@ -173,7 +235,7 @@ fun WatchPlayerScreen(
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING
                 if (state == Player.STATE_READY) { loading = false; durationMs = player.duration.coerceAtLeast(0); applySubtitleSelection() }
-                if (state == Player.STATE_ENDED) { if (hasNext) goNext() else { player.pause(); controls = true } }
+                if (state == Player.STATE_ENDED) { if (index < targets.lastIndex) goNext() else { player.pause(); controls = true } }
             }
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
                 var n = 0
@@ -182,8 +244,15 @@ fun WatchPlayerScreen(
                 if (subtitlesOn) applySubtitleSelection()
             }
             override fun onPlayerError(e: PlaybackException) {
-                loading = false
-                error = "Playback failed: ${e.errorCodeName}" + (e.cause?.message?.let { " · $it" } ?: "")
+                val failed = streamFailure(e, stream)
+                failures = failures + failed
+                Log.w(WATCH_TAG, "Stream failed: " + failed.describe().replace("\n", " · "))
+                val next = nextIndexAfterFailure()
+                when {
+                    next != null -> { loading = true; error = null; playIndex = next }
+                    !fallbackDone -> { waitingForFallback = true; loading = true }
+                    else -> showPlayerError(failures)
+                }
             }
         }
         player.addListener(listener)
@@ -196,17 +265,55 @@ fun WatchPlayerScreen(
         loading = true
         error = null
         stream = null
+        candidates = emptyList()
+        candidateIndex = 0
+        playIndex = -1
+        fallbackDone = false
+        waitingForFallback = false
+        failures = emptyList()
+        textTracks = 0
+        runCatching { player.stop() }
+        try {
+            val primary = withContext(Dispatchers.IO) { resolve(target) }.filter { it.url.isNotBlank() }.distinctBy { it.url }
+            if (primary.isEmpty()) throw IllegalStateException("No playable stream was found for this title.")
+            candidates = primary
+            playIndex = 0
+            // Resolve the mirror and PrimeSrc hosts in the background while the first stream plays.
+            val extra = withContext(Dispatchers.IO) { runCatching { resolveFallback(target) }.getOrNull().orEmpty() }
+            val known = candidates.map { it.url }.toSet()
+            val added = extra.filter { it.url !in known }.distinctBy { it.url }
+            if (added.isNotEmpty()) candidates = candidates + added
+            fallbackDone = true
+            if (waitingForFallback) {
+                waitingForFallback = false
+                val next = nextIndexAfterFailure()
+                if (next != null) { loading = true; playIndex = next } else showPlayerError(failures)
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            fallbackDone = true
+            showPlayerError(failures, e.message ?: "Couldn't load this stream.")
+        }
+    }
+
+    LaunchedEffect(target, retry, playIndex) {
+        if (playIndex < 0) return@LaunchedEffect
+        val s = candidates.getOrNull(playIndex) ?: return@LaunchedEffect
+        candidateIndex = playIndex
+        stream = s
+        loading = true
+        error = null
         textTracks = 0
         try {
             player.stop()
-            val s = withContext(Dispatchers.IO) { resolve(target) }
-            stream = s
-            val subs = s.subtitles.mapIndexed { i, sub ->
+            val preferred = VidriftMeta.preferredSubtitleLanguage(s.subtitles)
+            val subs = s.subtitles.map { sub ->
                 MediaItem.SubtitleConfiguration.Builder(Uri.parse(sub.url))
                     .setMimeType(sub.mimeType)
                     .setLanguage(sub.language)
                     .setLabel(sub.label)
-                    .setSelectionFlags(if (i == 0 || sub.language.startsWith("en")) C.SELECTION_FLAG_DEFAULT else 0)
+                    .setSelectionFlags(if (preferred != null && sub.language.equals(preferred, ignoreCase = true)) C.SELECTION_FLAG_DEFAULT else 0)
                     .build()
             }
             val item = MediaItem.Builder()
@@ -223,23 +330,28 @@ fun WatchPlayerScreen(
                 .build()
             val ds = DefaultHttpDataSource.Factory()
                 .setDefaultRequestProperties(s.headers)
-                .setUserAgent(s.headers["User-Agent"] ?: com.nopethedev.riftsolo.core.vidrift.VidriftClient.BROWSER_UA)
+                .setUserAgent(s.headers["User-Agent"] ?: VidriftClient.BROWSER_UA)
                 .setAllowCrossProtocolRedirects(true)
                 .setConnectTimeoutMs(15_000)
                 .setReadTimeoutMs(20_000)
             val source = DefaultMediaSourceFactory(ds).createMediaSource(item)
             player.setMediaSource(source)
-            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subtitlesOn)
-                .setPreferredTextLanguage(s.subtitles.firstOrNull { it.language.startsWith("en") }?.language ?: s.subtitles.firstOrNull()?.language ?: "en")
-                .build()
+            player.trackSelectionParameters = trackParameters(s)
             player.prepare()
             player.playWhenReady = true
             positionMs = 0
             durationMs = 0
+            controls = true
         } catch (e: Exception) {
-            error = e.message ?: "Couldn't load this stream"
-            loading = false
+            val failed = StreamFailure(s.url, StreamDiagnostics.hostOf(s.url), null, e.message ?: "Could not start playback")
+            failures = failures + failed
+            Log.w(WATCH_TAG, "Stream failed to start: " + failed.describe().replace("\n", " · "))
+            val next = nextIndexAfterFailure()
+            when {
+                next != null -> { loading = true; playIndex = next }
+                !fallbackDone -> { waitingForFallback = true; loading = true }
+                else -> showPlayerError(failures)
+            }
         }
     }
 

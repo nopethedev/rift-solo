@@ -94,6 +94,12 @@ object VidriftMeta {
         return out.sortedBy { if (it.first == "hls") 0 else 1 }
     }
 
+    private fun subtitleMime(url: String): String {
+        // Check the path, not the full URL: subtitle links often carry ?token=… or #fragment.
+        val path = runCatching { java.net.URI(url).path }.getOrNull() ?: url.substringBefore('?').substringBefore('#')
+        return if (path.endsWith(".srt", ignoreCase = true)) "application/x-subrip" else "text/vtt"
+    }
+
     fun embedSubtitles(meta: JsonObject, pageUrl: String): List<SubtitleTrack> {
         val out = LinkedHashMap<String, SubtitleTrack>()
         (meta.field("bigbangSubtitles") as? JsonArray)?.forEach { row ->
@@ -101,32 +107,52 @@ object VidriftMeta {
             val url = o.field("url").str()?.let { absolute(it, pageUrl) } ?: return@forEach
             val lang = o.field("lang").str() ?: "und"
             val label = o.field("label").str() ?: lang
-            val mime = when {
-                url.endsWith(".srt", true) -> "application/x-subrip"
-                else -> "text/vtt"
-            }
-            out.putIfAbsent(url, SubtitleTrack(lang, label, url, mime))
+            out.putIfAbsent(url, SubtitleTrack(lang, label, url, subtitleMime(url)))
         }
         return out.values.toList()
     }
 
-    /** Pick the playable stream from embed HTML, or null when the page carries no player. */
-    fun resolveEmbed(html: String, pageUrl: String, ua: String): PlayableStream? {
-        val meta = extractEmbedMeta(html) ?: return null
-        val stream = embedStreams(meta, pageUrl).firstOrNull() ?: return null
+    /** English when the embed offers it, otherwise the first track. TV embeds list Arabic first, so never just take index 0. */
+    fun preferredSubtitleLanguage(subtitles: List<SubtitleTrack>): String? =
+        subtitles.firstOrNull { it.language.startsWith("en", ignoreCase = true) }?.language
+            ?: subtitles.firstOrNull()?.language
+
+    private fun quotedEmbedStreams(html: String, pageUrl: String): List<Pair<String, String>> {
+        val out = LinkedHashSet<Pair<String, String>>()
+        for (field in URL_FIELDS) {
+            val raw = Regex("[\"']${Regex.escape(field)}[\"']\\s*:\\s*[\"']([^\"']+)[\"']").find(html)?.groupValues?.get(1) ?: continue
+            val url = absolute(raw.replace("\\/", "/"), pageUrl) ?: continue
+            val kind = mediaKind(url) ?: continue
+            out += kind to url
+        }
+        return out.sortedBy { if (it.first == "hls") 0 else 1 }
+    }
+
+    /** Every playable stream in the embed HTML, in page order (HLS first). Empty when the page has no player. */
+    fun resolveEmbedAll(html: String, pageUrl: String, ua: String): List<PlayableStream> {
+        val meta = extractEmbedMeta(html)
+        val streams = if (meta != null) embedStreams(meta, pageUrl) else quotedEmbedStreams(html, pageUrl)
+        if (streams.isEmpty()) return emptyList()
+        val subtitles = if (meta != null) embedSubtitles(meta, pageUrl) else emptyList()
         val origin = runCatching { java.net.URI(pageUrl).let { "${it.scheme}://${it.authority}" } }.getOrNull()
         val headers = linkedMapOf("Referer" to pageUrl, "User-Agent" to ua)
         if (!origin.isNullOrBlank()) headers["Origin"] = origin
-        return PlayableStream(
-            url = stream.second,
-            kind = stream.first,
-            headers = headers,
-            subtitles = embedSubtitles(meta, pageUrl),
-            source = "VidRift",
-            embedUrl = pageUrl,
-            meta = meta,
-        )
+        return streams.distinctBy { it.second }.map { (kind, url) ->
+            PlayableStream(
+                url = url,
+                kind = kind,
+                headers = headers.toMap(),
+                subtitles = subtitles,
+                source = "VidRift",
+                embedUrl = pageUrl,
+                meta = meta,
+            )
+        }
     }
+
+    /** Pick the first playable stream from embed HTML, or null when the page carries no player. */
+    fun resolveEmbed(html: String, pageUrl: String, ua: String): PlayableStream? =
+        resolveEmbedAll(html, pageUrl, ua).firstOrNull()
 
     // ---- TMDB payloads from vidrift.net's /api/tmdb proxy ----
 
@@ -208,9 +234,118 @@ object VidriftMeta {
         }.sortedBy { it.number }
     }
 
+    // ---- TMDB catalogue payloads from the public TMDB addon (tmdb.elfhosted.com) ----
+
+    private fun JsonObject.stringList(name: String): List<String> =
+        (field(name) as? JsonArray)?.mapNotNull { it.str() }.orEmpty()
+
+    private fun parseStremioCard(o: JsonObject): MediaCard? {
+        val rawId = o.field("id").str() ?: return null
+        val id = rawId.substringAfterLast(':').toIntOrNull()?.takeIf { it > 0 } ?: return null
+        val type = o.field("type").str()?.lowercase()
+        val kind = when (type) {
+            "series", "tv" -> MediaKind.TV
+            "movie" -> MediaKind.MOVIE
+            else -> if (o.field("videos") != null) MediaKind.TV else MediaKind.MOVIE
+        }
+        val title = o.field("name").str() ?: return null
+        val yearText = o.field("year").str() ?: o.field("releaseInfo").str() ?: o.field("released").str() ?: ""
+        val year = Regex("(?:19|20)\\d{2}").find(yearText)?.value ?: ""
+        val poster = o.field("poster").str()?.takeIf { it.startsWith("http") }
+        val backdrop = o.field("background").str()?.takeIf { it.startsWith("http") }
+        val rating = o.field("imdbRating").str()?.toDoubleOrNull() ?: o.field("vote_average").num() ?: 0.0
+        val overview = o.field("description").str() ?: o.field("overview").str() ?: ""
+        return MediaCard(id = id, kind = kind, title = title, year = year, posterUrl = poster, backdropUrl = backdrop, rating = rating, overview = overview)
+    }
+
+    private fun parseStremioRuntime(el: JsonElement?): Int? {
+        if (el == null) return null
+        val primitive = el as? JsonPrimitive
+        if (primitive != null) {
+            primitive.intOrNull?.takeIf { it > 0 }?.let { return it }
+            primitive.doubleOrNull?.let { return it.toInt().takeIf { m -> m > 0 } }
+        }
+        val raw = el.str() ?: return null
+        val hours = Regex("(\\d+)\\s*h", RegexOption.IGNORE_CASE).find(raw)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        val mins = Regex("(\\d+)\\s*m", RegexOption.IGNORE_CASE).find(raw)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        val total = hours * 60 + mins
+        if (total > 0) return total
+        return Regex("\\d+").find(raw)?.value?.toIntOrNull()?.takeIf { it > 0 }
+    }
+
+    /** Cards from a TMDB addon catalogue payload: `{"metas":[{"id":"tmdb:27205", …}]}`. */
+    fun parseStremioCards(payload: String): List<MediaCard> {
+        val root = parseObject(payload) ?: return emptyList()
+        val metas = root.field("metas") as? JsonArray ?: return emptyList()
+        return metas.mapNotNull { (it as? JsonObject)?.let(::parseStremioCard) }
+    }
+
+    /** Title detail from `{"meta":{…}}`, including the TV season list built from its `videos` entries. */
+    fun parseStremioDetail(payload: String, kind: MediaKind): MediaDetail? {
+        val meta = parseObject(payload)?.field("meta") as? JsonObject ?: return null
+        val card = parseStremioCard(meta) ?: return null
+        val seasons = (meta.field("videos") as? JsonArray)
+            ?.mapNotNull { it as? JsonObject }
+            ?.filter { (it.field("season").int() ?: 0) > 0 }
+            ?.groupBy { it.field("season").int() ?: 0 }
+            ?.toSortedMap()
+            ?.map { (number, rows) ->
+                val first = rows.minByOrNull { it.field("episode").int() ?: it.field("number").int() ?: 0 }
+                val date = (first?.field("firstAired").str() ?: first?.field("released").str() ?: "").take(10)
+                SeasonInfo(number = number, name = "Season $number", episodeCount = rows.size, year = date.take(4))
+            }.orEmpty()
+        val genres = meta.stringList("genre").ifEmpty { meta.stringList("genres") }
+        return MediaDetail(
+            card = card.copy(kind = kind),
+            overview = card.overview,
+            genres = genres,
+            runtimeMin = parseStremioRuntime(meta.field("runtime")),
+            seasons = seasons,
+            backdropUrl = card.backdropUrl,
+        )
+    }
+
+    /** Episodes for one season from the `videos` array of a TMDB addon meta payload. */
+    fun parseStremioEpisodes(payload: String, season: Int): List<EpisodeInfo> {
+        val meta = parseObject(payload)?.field("meta") as? JsonObject ?: return emptyList()
+        val videos = meta.field("videos") as? JsonArray ?: return emptyList()
+        return videos.mapNotNull { row ->
+            val o = row as? JsonObject ?: return@mapNotNull null
+            if ((o.field("season").int() ?: 0) != season) return@mapNotNull null
+            val number = o.field("episode").int() ?: o.field("number").int() ?: return@mapNotNull null
+            EpisodeInfo(
+                season = season,
+                number = number,
+                name = o.field("name").str() ?: "Episode $number",
+                overview = o.field("overview").str() ?: o.field("description").str() ?: "",
+                stillUrl = o.field("thumbnail").str(),
+                airDate = (o.field("firstAired").str() ?: o.field("released").str() ?: "").take(10),
+                runtime = parseStremioRuntime(o.field("runtime")),
+            )
+        }.sortedBy { it.number }
+    }
+
     fun posterUrl(path: String, size: String = "w500") = "https://image.tmdb.org/t/p/$size${if (path.startsWith("/") || path.isEmpty()) path else "/$path"}"
     fun backdropUrl(path: String) = posterUrl(path, "w1280")
     fun stillUrl(path: String) = posterUrl(path, "w300")
+
+    /** Episodes from VidRift embed's own list: `{"season":1,"episodes":[{"episode":1,"name":…,"still":…}]}`. */
+    fun parseVidriftEpisodes(payload: String, season: Int): List<EpisodeInfo> {
+        val root = parseObject(payload) ?: return emptyList()
+        val eps = root.field("episodes") as? JsonArray ?: return emptyList()
+        return eps.mapNotNull { row ->
+            val o = row as? JsonObject ?: return@mapNotNull null
+            val number = o.field("episode").int() ?: return@mapNotNull null
+            EpisodeInfo(
+                season = season,
+                number = number,
+                name = o.field("name").str() ?: "Episode $number",
+                overview = o.field("overview").str() ?: "",
+                stillUrl = o.field("still").str(),
+                runtime = o.field("runtime").int()?.takeIf { it > 0 },
+            )
+        }.sortedBy { it.number }
+    }
 
     // ---- PrimeSrc JSON responses ----
 

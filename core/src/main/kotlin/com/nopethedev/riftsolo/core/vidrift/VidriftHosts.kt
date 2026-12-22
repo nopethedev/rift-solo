@@ -15,7 +15,9 @@ object VidriftHosts {
         "primevid" to listOf("primevid.to", "primevid.net", "primevid.cc", "primevid.pro", "primevid.stream"),
         "luluvdo" to listOf("luluvdo.com", "luluvdoo.com", "luluvdo.to", "luluvdoo.to", "lplaygo.com", "lplaygo.to"),
         "vidmoly" to listOf("vidmoly.to", "vidmoly.me", "vidmoly.net", "vidmoly.biz", "vidmoly.cfd"),
-        "vinovo" to emptyList(), "vidara" to emptyList(), "streamplay" to emptyList(),
+        "vinovo" to listOf("vinovo.to", "vinovo.si", "vinovo.me", "vinovo.bz"),
+        "vidara" to listOf("vidara.to", "vidara.so", "vidara.si"),
+        "streamplay" to listOf("streamplay.to", "streamplay.pw", "streamplay.cc", "streamplay.cfd"),
     )
 
     private fun hostOf(url: String): String = runCatching { java.net.URI(url).host ?: "" }.getOrDefault("").lowercase()
@@ -87,7 +89,7 @@ object VidriftHosts {
             val k = kindOf(v) ?: return
             out += k to v
         }
-        Regex("\\b(?:file|src|source|hls\\d*|hls|mp4|video_url|videoUrl)\\s*[\"']?\\s*[:=]\\s*[\"']((?:https?:)?\\/\\/[^\"']+)[\"']", RegexOption.IGNORE_CASE)
+        Regex("\\b(?:file|src|source|links?|hls\\d*|hls|mp4|video_url|videoUrl)\\s*[\"']?\\s*[:=]\\s*[\"']((?:https?:)?\\/\\/[^\"']+)[\"']", RegexOption.IGNORE_CASE)
             .findAll(html).forEach { push(it.groupValues[1]) }
         Regex("[\"']((?:https?:)?\\/\\/[^\"']+\\.(?:m3u8|mp4)[^\"']*)[\"']", RegexOption.IGNORE_CASE)
             .findAll(html).forEach { push(it.groupValues[1]) }
@@ -268,9 +270,35 @@ object VidriftHosts {
         }
     }
 
-    /** A host page URL to open for a link (the `/e/<id>` shape that PrimeSrc hands out is usually already right). */
+    /**
+     * The page URL that holds the player for a link, normalised to the shape each host uses (ported from Rift's host
+     * adapters): `/e/<id>` for most, `/v/<id>` for Streamtape, `/embed-<id>.html` for Vidmoly.
+     */
     fun pageUrlFor(url: String, adapter: String): String {
-        return url
+        val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return url
+        val authority = uri.authority ?: return url
+        val origin = "${uri.scheme ?: "https"}://$authority"
+        val path = (uri.path ?: "").trim('/')
+        val last = path.split('/').filter { it.isNotEmpty() }.lastOrNull()
+        fun embedOrId() = when {
+            path.startsWith("e/") || path.startsWith("v/") -> url
+            last != null -> "$origin/e/$last"
+            else -> url
+        }
+        return when (adapter) {
+            "voe" -> if (path.startsWith("e/")) url else last?.let { "$origin/e/$it" } ?: url
+            "vidhide" -> when {
+                path.startsWith("e/") -> url
+                path.startsWith("d/") -> "$origin/e/${path.removePrefix("d/")}"
+                last != null -> "$origin/e/$last"
+                else -> url
+            }
+            "streamtape" -> last?.let { "$origin/v/$it" } ?: url
+            "dood", "vinovo", "vidara", "streamplay", "mixdrop", "primevid", "luluvdo" -> embedOrId()
+            "vidmoly" -> if (Regex("embed-[A-Za-z0-9]+\\.html").containsMatchIn(path)) url
+                else last?.let { "$origin/embed-$it.html" } ?: url
+            else -> url
+        }
     }
 
     /** Media candidates read straight from a host page (no browser capture). */

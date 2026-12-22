@@ -478,8 +478,11 @@ class AppViewModel(private val app: RiftSoloApp) : ViewModel() {
         loadWatchSeason(d.card.id, season)
     }
 
-    suspend fun resolveWatchStream(target: WatchTarget): PlayableStream =
-        app.vidrift.resolveStream(target.kind, target.tmdbId, target.season, target.episode)
+    suspend fun resolveWatchStreams(target: WatchTarget): List<PlayableStream> =
+        app.vidrift.resolveStreams(target.kind, target.tmdbId, target.season, target.episode)
+
+    suspend fun resolveWatchFallbackStreams(target: WatchTarget): List<PlayableStream> =
+        app.vidrift.resolveFallbackStreams(target.kind, target.tmdbId, target.season, target.episode)
 
     fun resetWatchDetail() {
         watchDetailJob?.cancel()

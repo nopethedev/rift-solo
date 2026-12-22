@@ -401,7 +401,8 @@ private fun RiftSoloRootContent(vm: AppViewModel) {
             initial = target,
             showTitle = target.title,
             episodes = episodes,
-            resolve = { vm.resolveWatchStream(it) },
+            resolve = { vm.resolveWatchStreams(it) },
+            resolveFallback = { vm.resolveWatchFallbackStreams(it) },
             onBack = { watchPlayer = null },
         )
     }

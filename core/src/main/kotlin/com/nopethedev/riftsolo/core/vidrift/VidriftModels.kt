@@ -62,6 +62,23 @@ data class PlayableStream(
     val meta: JsonObject? = null,
 )
 
+/** One failed stream attempt, shown in the player error state so the user can report what broke. */
+data class StreamFailure(val url: String, val host: String, val httpStatus: Int?, val reason: String) {
+    fun describe(): String = StreamDiagnostics.describe(url, httpStatus, reason)
+}
+
+object StreamDiagnostics {
+    fun hostOf(url: String): String =
+        runCatching { java.net.URI(url).host }.getOrNull()?.lowercase()?.takeIf { it.isNotBlank() } ?: "unknown host"
+
+    fun describe(url: String, httpStatus: Int?, reason: String?): String = buildString {
+        append("URL: ").append(url.ifBlank { "unknown" })
+        append("\nHost: ").append(hostOf(url))
+        append("\nHTTP status: ").append(httpStatus?.toString() ?: "none")
+        if (!reason.isNullOrBlank()) append("\nReason: ").append(reason.trim())
+    }
+}
+
 /** A failure that can be shown as-is in the UI. */
 class VidriftException(message: String, val cloudflare: Boolean = false) : Exception(message) {
     companion object {
