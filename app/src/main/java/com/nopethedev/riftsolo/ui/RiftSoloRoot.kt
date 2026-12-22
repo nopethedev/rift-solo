@@ -236,6 +236,8 @@ private fun RiftSoloRootContent(vm: AppViewModel) {
     val albumPages by vm.albumPages.collectAsStateWithLifecycle()
     val lyrics by vm.lyrics.collectAsStateWithLifecycle()
     val watch by vm.watch.collectAsStateWithLifecycle()
+    val app = context.applicationContext as com.nopethedev.riftsolo.RiftSoloApp
+    val updateState by app.updater.state.collectAsStateWithLifecycle()
     val tv = LocalIsTv.current
     val focusMemory = LocalTvFocus.current
     var watchDetailOpen by remember { mutableStateOf(false) }
@@ -456,6 +458,7 @@ private fun RiftSoloRootContent(vm: AppViewModel) {
         )
     }
     if (editProfile) NameDialog("Your name", s.name, "Save", onDismiss = { editProfile = false }) { n -> vm.updateSettings { it.copy(name = n.trim()) }; editProfile = false }
+    if (s.onboarded) com.nopethedev.riftsolo.ui.updater.UpdateDialog(updateState, onUpdate = { app.updater.update() }, onLater = { app.updater.later() }, onDismiss = { app.updater.later() })
 }
 
 fun profileState(

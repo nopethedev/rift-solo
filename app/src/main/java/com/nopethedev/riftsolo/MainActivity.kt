@@ -39,7 +39,11 @@ class MainActivity : ComponentActivity() {
             Toast.makeText(this, "Liquid glass crashed on this phone, so it was turned off.", Toast.LENGTH_LONG).show()
         }
         lifecycleScope.launch { snapshotFlow { bar.content != null }.collect { glass.update() } }
+        // Background check for a newer GitHub release; never blocks the first screen.
+        (application as RiftSoloApp).updater.checkOnLaunch()
     }
+
+    override fun onResume() { super.onResume(); (application as RiftSoloApp).updater.refreshPermission() }
 
     override fun onStart() { super.onStart(); if (::glass.isInitialized) glass.onStart() }
     override fun onStop() { super.onStop(); glass.onStop(); (application as RiftSoloApp).saveSession() }

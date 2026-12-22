@@ -50,6 +50,8 @@ class RiftSoloApp : Application() {
     val playbackSession by lazy { PlaybackSessionStore(filesDir) }
     /** Watch section: VidRift catalogue (via vidrift.net) and stream resolver. Music players are separate. */
     val vidrift by lazy { VidriftClient() }
+    /** Android / Android TV auto updater: checks GitHub releases in the background at launch. */
+    val updater by lazy { com.nopethedev.riftsolo.updater.UpdateManager(this) }
     val player by lazy {
         PlayerController(this, engines, library, scope).apply {
             autoplay = { last, queue -> recommender.next(last, queue, taste()) }
