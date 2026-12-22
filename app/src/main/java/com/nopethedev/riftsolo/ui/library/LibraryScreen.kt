@@ -89,6 +89,8 @@ import com.nopethedev.riftsolo.ui.components.Artwork
 import com.nopethedev.riftsolo.ui.components.Avatar
 import com.nopethedev.riftsolo.ui.components.TrackRow
 import com.nopethedev.riftsolo.ui.theme.Rift
+import com.nopethedev.riftsolo.ui.tv.tvFocus
+import com.nopethedev.riftsolo.ui.tv.LocalIsTv
 
 data class LibraryState(
     val avatar: String = "headphones:violet",
@@ -118,7 +120,7 @@ fun LibraryScreen(state: LibraryState, actions: LibraryActions, contentPadding: 
     LazyColumn(modifier.fillMaxSize(), contentPadding = contentPadding) {
         item {
             Row(Modifier.statusBarsPadding().padding(start = 16.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Avatar(state.avatar, 34.dp, Modifier.clickable(onClick = actions.openProfile))
+                Avatar(state.avatar, 34.dp, Modifier.tvFocus(RoundedCornerShape(10.dp)).clickable(onClick = actions.openProfile))
                 Spacer(Modifier.width(12.dp))
                 Text("Your Library", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
                 IconButton(actions.importSpotify) { Icon(Icons.Rounded.Download, "Import from Spotify") }
@@ -140,23 +142,24 @@ fun LibraryScreen(state: LibraryState, actions: LibraryActions, contentPadding: 
             item { LibraryRow(Icons.Rounded.Favorite, Brush.linearGradient(listOf(Color(0xFF4F46E5), Color(0xFFA78BFA))), "Liked Songs", "Playlist · ${state.liked.size} songs", pinned = true) { actions.open(Collection.Liked) } }
             item { LibraryRow(Icons.Rounded.History, Brush.linearGradient(listOf(Color(0xFF0F766E), Color(0xFF14B8A6))), "Recently played", "${state.recent.size} songs") { actions.open(Collection.Recent) } }
             items(state.playlists, key = { it.id }) { p ->
-                Row(Modifier.fillMaxWidth().clickable { actions.open(Collection.Of(p.id)) }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (p.tracks.isEmpty() && p.artworkUrl == null) Box(Modifier.size(64.dp).clip(RoundedCornerShape(6.dp)).background(Rift.Surface2), contentAlignment = Alignment.Center) { Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, tint = Rift.Muted) }
-                    else Artwork(p.artworkUrl ?: p.tracks.first().artworkUrl, p.tracks.firstOrNull()?.id ?: p.id, 64.dp)
+                val artSize = if (LocalIsTv.current) 88.dp else 64.dp
+                Row(Modifier.fillMaxWidth().tvFocus(RoundedCornerShape(12.dp), tag = "pl-${p.id}", register = true).clickable { actions.open(Collection.Of(p.id)) }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (p.tracks.isEmpty() && p.artworkUrl == null) Box(Modifier.size(artSize).clip(RoundedCornerShape(6.dp)).background(Rift.Surface2), contentAlignment = Alignment.Center) { Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, tint = Rift.Muted) }
+                    else Artwork(p.artworkUrl ?: p.tracks.first().artworkUrl, p.tracks.firstOrNull()?.id ?: p.id, artSize)
                     Spacer(Modifier.width(12.dp))
                     Column { Text(p.name, fontWeight = FontWeight.SemiBold); Text((if (p.importedFrom != null) "From Spotify" else "Playlist") + " · ${p.tracks.size} songs", style = MaterialTheme.typography.bodySmall, color = Rift.Muted) }
                 }
             }
             item {
-                Row(Modifier.fillMaxWidth().clickable(onClick = actions.create).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(64.dp).clip(CircleShape).background(Rift.Surface2), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Add, null, Modifier.size(30.dp)) }
+                Row(Modifier.fillMaxWidth().tvFocus(RoundedCornerShape(12.dp), tag = "create-playlist", register = true).clickable(onClick = actions.create).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(if (LocalIsTv.current) 88.dp else 64.dp).clip(CircleShape).background(Rift.Surface2), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Add, null, Modifier.size(30.dp)) }
                     Spacer(Modifier.width(12.dp))
                     Text("Create playlist", fontWeight = FontWeight.SemiBold)
                 }
             }
             item {
-                Row(Modifier.fillMaxWidth().clickable(onClick = actions.importSpotify).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(64.dp).clip(CircleShape).background(Rift.Surface2), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Download, null, Modifier.size(26.dp)) }
+                Row(Modifier.fillMaxWidth().tvFocus(RoundedCornerShape(12.dp), tag = "import-spotify", register = true).clickable(onClick = actions.importSpotify).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(if (LocalIsTv.current) 88.dp else 64.dp).clip(CircleShape).background(Rift.Surface2), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Download, null, Modifier.size(26.dp)) }
                     Spacer(Modifier.width(12.dp))
                     Column { Text("Import from Spotify", fontWeight = FontWeight.SemiBold); Text("Paste a playlist or album link", style = MaterialTheme.typography.bodySmall, color = Rift.Muted) }
                 }
@@ -169,8 +172,8 @@ fun LibraryScreen(state: LibraryState, actions: LibraryActions, contentPadding: 
 
 @Composable
 private fun LibraryRow(icon: ImageVector, brush: Brush, title: String, sub: String, pinned: Boolean = false, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(64.dp).clip(RoundedCornerShape(6.dp)).background(brush), contentAlignment = Alignment.Center) { Icon(icon, null, Modifier.size(28.dp), tint = Color.White) }
+    Row(Modifier.fillMaxWidth().tvFocus(RoundedCornerShape(12.dp), tag = "lib-$title", register = true).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(if (LocalIsTv.current) 88.dp else 64.dp).clip(RoundedCornerShape(6.dp)).background(brush), contentAlignment = Alignment.Center) { Icon(icon, null, Modifier.size(28.dp), tint = Color.White) }
         Spacer(Modifier.width(12.dp))
         Column {
             Text(title, fontWeight = FontWeight.SemiBold)

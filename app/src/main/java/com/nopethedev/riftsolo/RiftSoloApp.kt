@@ -27,6 +27,7 @@ import com.nopethedev.riftsolo.core.taste.ArtistGraph
 import com.nopethedev.riftsolo.core.taste.Recommender
 import com.nopethedev.riftsolo.core.taste.Taste
 import com.nopethedev.riftsolo.core.taste.TasteProfile
+import com.nopethedev.riftsolo.core.vidrift.VidriftClient
 
 /** Hand-wired dependencies; small enough not to need a DI framework. */
 class RiftSoloApp : Application() {
@@ -47,6 +48,8 @@ class RiftSoloApp : Application() {
     /** Rebuilt from the library on demand: cheap (a few thousand entries at most). */
     suspend fun taste(): TasteProfile = Taste.build(library.library.value, settings.current().genres)
     val playbackSession by lazy { PlaybackSessionStore(filesDir) }
+    /** Watch section: VidRift catalogue (via vidrift.net) and stream resolver. Music players are separate. */
+    val vidrift by lazy { VidriftClient() }
     val player by lazy {
         PlayerController(this, engines, library, scope).apply {
             autoplay = { last, queue -> recommender.next(last, queue, taste()) }

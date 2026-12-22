@@ -42,6 +42,11 @@ import com.nopethedev.riftsolo.core.taste.TasteProfile
 import com.nopethedev.riftsolo.core.taste.Album
 import com.nopethedev.riftsolo.core.taste.Artist
 import com.nopethedev.riftsolo.core.taste.Discovery
+import com.nopethedev.riftsolo.core.vidrift.MediaCard
+import com.nopethedev.riftsolo.core.vidrift.MediaKind
+import com.nopethedev.riftsolo.core.vidrift.PlayableStream
+import com.nopethedev.riftsolo.core.vidrift.WatchTarget
+import com.nopethedev.riftsolo.ui.watch.WatchUiState
 import com.nopethedev.riftsolo.core.data.ArtistRef
 import com.nopethedev.riftsolo.ui.artist.AlbumPageState
 import com.nopethedev.riftsolo.ui.artist.ArtistPageState
@@ -367,6 +372,120 @@ class AppViewModel(private val app: RiftSoloApp) : ViewModel() {
     val cacheBytes = _cacheBytes.asStateFlow()
     fun refreshCacheSize() = viewModelScope.launch { _cacheBytes.value = app.cache.sizeBytes() }
     fun clearCache() = viewModelScope.launch { app.cache.clear(); _cacheBytes.value = app.cache.sizeBytes() }
+
+    // ---------------- watch (VidRift movies & TV) ----------------
+    private val _watch = MutableStateFlow(WatchUiState())
+    val watch = _watch.asStateFlow()
+    private var watchHomeJob: Job? = null
+    private var watchSearchJob: Job? = null
+    private var watchDetailJob: Job? = null
+    private var watchSeasonJob: Job? = null
+    private var watchDetailCard: MediaCard? = null
+
+    fun loadWatchHome(force: Boolean = false) {
+        val cur = _watch.value
+        if (!force && (cur.homeLoading || cur.home.isNotEmpty())) return
+        watchHomeJob?.cancel()
+        _watch.update { it.copy(homeLoading = true, homeError = null) }
+        watchHomeJob = viewModelScope.launch {
+            try {
+                val rows = app.vidrift.home()
+                _watch.update { it.copy(home = rows, homeLoading = false, homeError = null) }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                _watch.update { it.copy(homeLoading = false, homeError = e.message ?: "Couldn't load Watch") }
+            }
+        }
+    }
+
+    fun setWatchQuery(q: String) {
+        watchSearchJob?.cancel()
+        _watch.update { it.copy(query = q, searchError = if (q.isBlank()) null else it.searchError, searched = if (q.isBlank()) false else it.searched, searchResults = if (q.isBlank()) emptyList() else it.searchResults, searchLoading = q.isNotBlank()) }
+        if (q.isBlank()) return
+        watchSearchJob = viewModelScope.launch {
+            delay(650)
+            runWatchSearch(q)
+        }
+    }
+
+    fun submitWatchSearch() {
+        val q = _watch.value.query.trim()
+        if (q.isEmpty()) return
+        watchSearchJob?.cancel()
+        watchSearchJob = viewModelScope.launch { runWatchSearch(q) }
+    }
+
+    private suspend fun runWatchSearch(q: String) {
+        _watch.update { it.copy(searchLoading = true, searchError = null) }
+        try {
+            val results = app.vidrift.search(q)
+            if (_watch.value.query.trim() == q) _watch.update { it.copy(searchResults = results, searchLoading = false, searchError = null, searched = true) }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            if (_watch.value.query.trim() == q) _watch.update { it.copy(searchLoading = false, searchError = e.message ?: "Search failed", searchResults = emptyList(), searched = true) }
+        }
+    }
+
+    fun openWatchDetail(card: MediaCard) {
+        watchDetailCard = card
+        watchDetailJob?.cancel()
+        watchSeasonJob?.cancel()
+        _watch.update { it.copy(detail = null, detailLoading = true, detailError = null, episodes = emptyList(), episodesLoading = false, episodesError = null, season = 1) }
+        watchDetailJob = viewModelScope.launch {
+            try {
+                val d = app.vidrift.detail(card.kind, card.id)
+                val firstSeason = d.seasons.firstOrNull()?.number ?: 1
+                _watch.update { it.copy(detail = d, detailLoading = false, detailError = null, season = firstSeason) }
+                if (card.kind == MediaKind.TV) loadWatchSeason(card.id, firstSeason)
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                _watch.update { it.copy(detailLoading = false, detailError = e.message ?: "Couldn't open this title") }
+            }
+        }
+    }
+
+    fun retryWatchDetail() {
+        val card = _watch.value.detail?.card ?: watchDetailCard ?: return
+        watchDetailJob?.cancel()
+        watchSeasonJob?.cancel()
+        _watch.update { it.copy(detailError = null, episodesError = null) }
+        if (_watch.value.detail == null) _watch.update { it.copy(detailLoading = true) }
+        watchDetailJob = viewModelScope.launch {
+            try {
+                val fresh = app.vidrift.detail(card.kind, card.id)
+                val season = if (fresh.seasons.any { it.number == _watch.value.season }) _watch.value.season else fresh.seasons.firstOrNull()?.number ?: 1
+                _watch.update { it.copy(detail = fresh, detailLoading = false, detailError = null, season = season) }
+                if (card.kind == MediaKind.TV) loadWatchSeason(card.id, season)
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                _watch.update { it.copy(detailLoading = false, detailError = e.message ?: "Couldn't open this title") }
+            }
+        }
+    }
+
+    private fun loadWatchSeason(tvId: Int, season: Int) {
+        watchSeasonJob?.cancel()
+        _watch.update { it.copy(season = season, episodes = emptyList(), episodesLoading = true, episodesError = null) }
+        watchSeasonJob = viewModelScope.launch {
+            try {
+                val eps = app.vidrift.season(tvId, season)
+                _watch.update { it.copy(episodes = eps, episodesLoading = false, episodesError = null) }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                _watch.update { it.copy(episodesLoading = false, episodesError = e.message ?: "Couldn't load this season") }
+            }
+        }
+    }
+
+    fun selectWatchSeason(season: Int) {
+        val d = _watch.value.detail ?: return
+        if (_watch.value.season == season && _watch.value.episodes.isNotEmpty()) return
+        loadWatchSeason(d.card.id, season)
+    }
+
+    suspend fun resolveWatchStream(target: WatchTarget): PlayableStream =
+        app.vidrift.resolveStream(target.kind, target.tmdbId, target.season, target.episode)
+
+    fun resetWatchDetail() {
+        watchDetailJob?.cancel()
+        watchSeasonJob?.cancel()
+        _watch.update { it.copy(detail = null, detailLoading = false, detailError = null, episodes = emptyList(), episodesLoading = false, episodesError = null) }
+    }
 
     // ---------------- player & library ----------------
     private val _consentPrompt = MutableStateFlow(false)

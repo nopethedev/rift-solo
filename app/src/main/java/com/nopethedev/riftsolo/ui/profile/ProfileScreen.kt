@@ -71,6 +71,8 @@ import com.nopethedev.riftsolo.ui.components.Logo
 import com.nopethedev.riftsolo.ui.onboarding.ComponentRow
 import com.nopethedev.riftsolo.ui.onboarding.SmallTextButton
 import com.nopethedev.riftsolo.ui.theme.Rift
+import com.nopethedev.riftsolo.ui.tv.LocalIsTv
+import com.nopethedev.riftsolo.ui.tv.tvFocus
 import com.nopethedev.riftsolo.core.taste.Taste
 import com.nopethedev.riftsolo.core.taste.TasteProfile
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -296,7 +298,7 @@ private fun ThemePicker(accent: String, background: String, onAccent: (String) -
         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Themes.accents.forEach { a ->
                 val on = a.id == accent
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(56.dp).clip(RoundedCornerShape(12.dp)).clickable { onAccent(a.id) }.padding(vertical = 4.dp)) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(56.dp).clip(RoundedCornerShape(12.dp)).tvFocus(RoundedCornerShape(12.dp), tag = "accent-${a.id}", register = true).clickable { onAccent(a.id) }.padding(vertical = 4.dp)) {
                     Box(
                         Modifier.size(40.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Color(a.light), Color(a.dark))))
                             .then(if (on) Modifier.border(2.dp, Color.White, CircleShape) else Modifier),
@@ -315,7 +317,7 @@ private fun ThemePicker(accent: String, background: String, onAccent: (String) -
                 val on = b.id == background
                 Column(
                     Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(Color(b.bg)).border(if (on) 2.dp else 1.dp, if (on) Rift.Accent else Rift.Line, RoundedCornerShape(12.dp))
-                        .clickable { onBackground(b.id) }.padding(10.dp),
+                        .tvFocus(RoundedCornerShape(12.dp), tag = "bg-${b.id}", register = true).clickable { onBackground(b.id) }.padding(10.dp),
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Box(Modifier.size(14.dp).clip(CircleShape).background(Color(b.surface)))
@@ -332,7 +334,7 @@ private fun ThemePicker(accent: String, background: String, onAccent: (String) -
 
 @Composable
 private fun NavRow(icon: ImageVector, title: String, sub: String, onClick: () -> Unit, external: Boolean = false) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(vertical = 10.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).tvFocus(RoundedCornerShape(14.dp), tag = "nav-$title", register = true).clickable(onClick = onClick).padding(vertical = 10.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(Rift.Accent.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
             Icon(icon, null, Modifier.size(22.dp), tint = Rift.AccentLight)
         }

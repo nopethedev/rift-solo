@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
@@ -40,6 +41,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nopethedev.riftsolo.core.Track
 import com.nopethedev.riftsolo.ui.theme.Rift
+import com.nopethedev.riftsolo.ui.tv.LocalIsTv
+import com.nopethedev.riftsolo.ui.tv.tvFocus
 
 /** Opens the song menu for a track (long-press on any song). Null = no menu here (screenshots, pickers). */
 val LocalTrackMenu = compositionLocalOf<((Track) -> Unit)?> { null }
@@ -116,7 +119,7 @@ fun TrackMenuContent(state: TrackMenuState, actions: TrackMenuActions, onDismiss
                 HorizontalDivider(Modifier.padding(vertical = 6.dp), color = Rift.Surface2)
                 group.forEach { e ->
                     Row(
-                        Modifier.fillMaxWidth().clickable { e.onClick(); onDismiss() }.padding(horizontal = 20.dp, vertical = 13.dp),
+                        Modifier.fillMaxWidth().tvFocus(RoundedCornerShape(10.dp), tag = "menu-${e.label}", register = true).clickable { e.onClick(); onDismiss() }.padding(horizontal = 20.dp, vertical = if (LocalIsTv.current) 18.dp else 13.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(e.icon, null, tint = if (e.danger) Rift.Danger else MaterialTheme.colorScheme.onSurfaceVariant)

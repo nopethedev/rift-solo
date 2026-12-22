@@ -31,7 +31,18 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -119,16 +130,47 @@ import com.nopethedev.riftsolo.core.system.Battery
 import com.nopethedev.riftsolo.ui.library.AddSongsSheet
 import com.nopethedev.riftsolo.ui.library.CollectionExtras
 import com.nopethedev.riftsolo.ui.library.ImportDialog
+import com.nopethedev.riftsolo.ui.tv.LocalIsTv
+import com.nopethedev.riftsolo.ui.tv.LocalTvFocus
+import com.nopethedev.riftsolo.ui.tv.TvFocusMemory
+import com.nopethedev.riftsolo.ui.tv.isTvDevice
+import com.nopethedev.riftsolo.ui.tv.tvClickableFocus
+import com.nopethedev.riftsolo.ui.tv.tvFocus
+import com.nopethedev.riftsolo.ui.watch.WatchActions
+import com.nopethedev.riftsolo.ui.watch.WatchDetailScreen
+import com.nopethedev.riftsolo.ui.watch.WatchHomeScreen
+import com.nopethedev.riftsolo.ui.watch.WatchPlayerScreen
+import com.nopethedev.riftsolo.ui.watch.WatchSearchScreen
+import com.nopethedev.riftsolo.ui.watch.watchCardTag
+import com.nopethedev.riftsolo.core.vidrift.MediaKind
+import com.nopethedev.riftsolo.core.vidrift.WatchTarget
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.outlined.Movie
 
 enum class Tab(val label: String, val on: ImageVector, val off: ImageVector) {
     HOME("Home", Icons.Rounded.Home, Icons.Outlined.Home),
     SEARCH("Search", Icons.Rounded.Search, Icons.Outlined.Search),
+    WATCH("Watch", Icons.Rounded.Movie, Icons.Outlined.Movie),
     LIBRARY("Library", Icons.Rounded.LibraryMusic, Icons.Outlined.LibraryMusic),
     PROFILE("Profile", Icons.Rounded.Person, Icons.Outlined.Person),
 }
 
 @Composable
 fun RiftSoloRoot(vm: AppViewModel) {
+    val context = LocalContext.current
+    val tv = remember { isTvDevice(context) }
+    val focusMemory = remember { TvFocusMemory() }
+    val density = LocalDensity.current
+    val tvDensity = remember(density, tv) {
+        if (tv) androidx.compose.ui.unit.Density(density.density, density.fontScale * 1.35f) else density
+    }
+    CompositionLocalProvider(LocalIsTv provides tv, LocalTvFocus provides focusMemory, LocalDensity provides tvDensity) {
+        RiftSoloRootContent(vm)
+    }
+}
+
+@Composable
+private fun RiftSoloRootContent(vm: AppViewModel) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val system by vm.system.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -193,6 +235,13 @@ fun RiftSoloRoot(vm: AppViewModel) {
     val artistPages by vm.artistPages.collectAsStateWithLifecycle()
     val albumPages by vm.albumPages.collectAsStateWithLifecycle()
     val lyrics by vm.lyrics.collectAsStateWithLifecycle()
+    val watch by vm.watch.collectAsStateWithLifecycle()
+    val tv = LocalIsTv.current
+    val focusMemory = LocalTvFocus.current
+    var watchDetailOpen by remember { mutableStateOf(false) }
+    var watchSearchOpen by remember { mutableStateOf(false) }
+    var watchPlayer by remember { mutableStateOf<WatchTarget?>(null) }
+    var watchOriginTag by remember { mutableStateOf<String?>(null) }
     var menuFor by remember { mutableStateOf<Track?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     /** Artist / album pages opened on top of the current tab, newest last. */
@@ -214,17 +263,28 @@ fun RiftSoloRoot(vm: AppViewModel) {
     val appVersion = remember { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "dev" }
     val likedIds = library.liked.map { it.id }.toSet()
 
+    LaunchedEffect(tab) { if (tab == Tab.WATCH) vm.loadWatchHome() }
+    LaunchedEffect(watchDetailOpen, watchSearchOpen, tab) {
+        if (tab == Tab.WATCH && !watchDetailOpen && !watchSearchOpen) {
+            kotlinx.coroutines.delay(140)
+            watchOriginTag?.let { focusMemory?.restore(it) }
+        }
+    }
+
     BackHandler(pages.isNotEmpty() && !nowPlaying) { pages = pages.dropLast(1) }
     BackHandler(collection != null && pages.isEmpty() && !nowPlaying) { collection = null }
     BackHandler(settingsOpen && tab == Tab.PROFILE && pages.isEmpty() && collection == null && !nowPlaying) { settingsOpen = false }
     BackHandler(tab != Tab.HOME && collection == null && !settingsOpen && !nowPlaying) { tab = Tab.HOME }
+    BackHandler(watchSearchOpen && !watchDetailOpen && !nowPlaying) { watchSearchOpen = false }
+    BackHandler(watchDetailOpen && !nowPlaying) { watchDetailOpen = false; vm.resetWatchDetail() }
 
     CompositionLocalProvider(LocalTrackMenu provides { t: Track -> menuFor = t }) {
+    Box(Modifier.fillMaxSize()) {
     MainScaffold(
-        tab = tab, onTab = { if (it == tab && it == Tab.PROFILE) settingsOpen = false; tab = it; collection = null; pages = emptyList() }, player = player, liked = player.current?.id in likedIds,
+        tab = tab, onTab = { if (it == tab && it == Tab.PROFILE) settingsOpen = false; tab = it; collection = null; pages = emptyList(); watchDetailOpen = false; watchSearchOpen = false; vm.resetWatchDetail() }, player = player, liked = player.current?.id in likedIds,
         playerActions = PlayerActions(toggle = vm::toggle, next = vm::next, previous = vm::previous, seek = vm::seek, like = { player.current?.let(vm::like) }, open = { nowPlaying = true }, close = { nowPlaying = false },
             lyrics = vm::toggleLyrics, more = { menuFor = player.current }),
-        nowPlaying = nowPlaying, lyrics = lyrics, glass = s.liquidGlass,
+        nowPlaying = nowPlaying, lyrics = lyrics, glass = s.liquidGlass && !tv,
     ) { pad ->
         val c = collection
         val page = pages.lastOrNull()
@@ -276,6 +336,29 @@ fun RiftSoloRoot(vm: AppViewModel) {
                 SearchActions(submit = vm::submitSearch, query = vm::setQuery, filter = vm::setSearchFilter, play = vm::play, like = vm::like, more = { menuFor = it }, browse = { vm.browse(it.query) }),
                 pad,
             )
+            Tab.WATCH -> {
+                if (watchDetailOpen) {
+                    WatchDetailScreen(watch, WatchActions(
+                        back = { watchDetailOpen = false; vm.resetWatchDetail() },
+                        play = { watchPlayer = it },
+                        selectSeason = vm::selectWatchSeason,
+                        retryDetail = vm::retryWatchDetail,
+                    ), pad)
+                } else if (watchSearchOpen) {
+                    WatchSearchScreen(watch, WatchActions(
+                        back = { watchSearchOpen = false },
+                        query = vm::setWatchQuery,
+                        submitSearch = vm::submitWatchSearch,
+                        openDetail = { c -> watchOriginTag = watchCardTag(c); vm.openWatchDetail(c); watchDetailOpen = true },
+                    ), pad)
+                } else {
+                    WatchHomeScreen(watch, WatchActions(
+                        openDetail = { c -> watchOriginTag = watchCardTag(c); vm.openWatchDetail(c); watchDetailOpen = true },
+                        openSearch = { watchOriginTag = "watch-search-btn"; watchSearchOpen = true },
+                        refreshHome = { vm.loadWatchHome(true) },
+                    ), pad)
+                }
+            }
             Tab.LIBRARY -> LibraryScreen(
                 LibraryState(s.avatar, library.liked, library.recent, library.playlists),
                 LibraryActions(open = { collection = it }, create = { newPlaylist = true }, openProfile = { tab = Tab.PROFILE }, importSpotify = { vm.resetImport(); importing = true }),
@@ -308,6 +391,18 @@ fun RiftSoloRoot(vm: AppViewModel) {
                 pad,
             )
         }
+    }
+
+    watchPlayer?.let { target ->
+        val episodes = if (target.kind == MediaKind.TV) watch.episodes else emptyList()
+        WatchPlayerScreen(
+            initial = target,
+            showTitle = target.title,
+            episodes = episodes,
+            resolve = { vm.resolveWatchStream(it) },
+            onBack = { watchPlayer = null },
+        )
+    }
     }
 
     }
@@ -379,6 +474,15 @@ fun MainScaffold(
     lyrics: LyricsUi = LyricsUi(), glass: Boolean = false,
     content: @Composable (PaddingValues) -> Unit,
 ) {
+    if (LocalIsTv.current) {
+        Box(Modifier.fillMaxSize().background(Rift.Bg)) {
+            TvMainScaffold(tab, onTab, player, liked, playerActions, content)
+            AnimatedVisibility(nowPlaying && player.current != null, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
+                NowPlayingScreen(player, liked, playerActions, lyrics = lyrics)
+            }
+        }
+        return
+    }
     Box(Modifier.fillMaxSize().background(Rift.Bg)) {
         Scaffold(
             containerColor = Rift.Bg,
@@ -417,6 +521,58 @@ fun MainScaffold(
         ) { pad -> content(pad) }
         AnimatedVisibility(nowPlaying && player.current != null, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
             NowPlayingScreen(player, liked, playerActions, lyrics = lyrics)
+        }
+    }
+}
+
+/** TV layout: a left navigation rail that works with a remote and a now-playing bar at the bottom. */
+@Composable
+private fun TvMainScaffold(
+    tab: Tab, onTab: (Tab) -> Unit, player: PlayerState, liked: Boolean, playerActions: PlayerActions,
+    content: @Composable (PaddingValues) -> Unit,
+) {
+    val focusMemory = LocalTvFocus.current
+    Column(Modifier.fillMaxSize().background(Rift.Bg)) {
+        Row(Modifier.weight(1f).fillMaxWidth()) {
+            Column(
+                Modifier.width(132.dp).fillMaxHeight().background(Brush.verticalGradient(listOf(Rift.Deep, Rift.Bg))).padding(vertical = 18.dp, horizontal = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(Modifier.padding(start = 10.dp, bottom = 14.dp)) { com.nopethedev.riftsolo.ui.components.Logo(32.dp, 21.sp) }
+                val selectedRequests = remember { Tab.entries.associateWith { FocusRequester() } }
+                LaunchedEffect(tab) {
+                    kotlinx.coroutines.delay(100)
+                    runCatching { selectedRequests[tab]?.requestFocus() }
+                }
+                Tab.entries.forEach { t ->
+                    val selected = t == tab
+                    val shape = RoundedCornerShape(16.dp)
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .focusRequester(selectedRequests.getValue(t))
+                            .clip(shape)
+                            .background(if (selected) Rift.Accent.copy(alpha = 0.30f) else Color.Transparent)
+                            .clickable { onTab(t) }
+                            .tvFocus(shape, tag = "nav-${t.name}")
+                            .padding(horizontal = 14.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(if (selected) t.on else t.off, t.label, Modifier.size(28.dp), tint = if (selected) Color.White else Rift.Muted)
+                        Spacer(Modifier.width(12.dp))
+                        Text(t.label, style = MaterialTheme.typography.titleMedium, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, color = if (selected) Color.White else Rift.Muted)
+                    }
+                }
+            }
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                content(PaddingValues(top = 20.dp, bottom = 12.dp))
+            }
+        }
+        if (player.current != null) {
+            Box(
+                Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Rift.Bg, Rift.Bg))).padding(horizontal = 12.dp, vertical = 8.dp),
+            ) {
+                MiniPlayer(player, liked, playerActions, Modifier.tvFocus(RoundedCornerShape(14.dp), tag = "tv-mini-player", register = true))
+            }
         }
     }
 }
