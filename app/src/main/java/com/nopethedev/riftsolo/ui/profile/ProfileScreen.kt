@@ -203,7 +203,7 @@ fun SettingsScreen(state: ProfileState, actions: ProfileActions, contentPadding:
             Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Liquid glass")
-                    Text("Glass navigation bar that bends what scrolls under it. Best on Android 13+; uses a little more battery.", style = MaterialTheme.typography.bodySmall, color = Rift.Muted)
+                    Text(if (com.nopethedev.riftsolo.ui.tv.LocalIsTv.current) "Glass menu and player bar: see-through with lit edges. No live blur, so the remote stays quick." else "Glass navigation bar that bends what scrolls under it. Best on Android 13+; uses a little more battery.", style = MaterialTheme.typography.bodySmall, color = Rift.Muted)
                 }
                 Switch(state.liquidGlass, actions.liquidGlass, colors = SwitchDefaults.colors(checkedTrackColor = Rift.Accent))
             }

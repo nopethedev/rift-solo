@@ -1,5 +1,9 @@
 package com.nopethedev.riftsolo.ui
 
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.border
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -290,7 +294,7 @@ private fun RiftSoloRootContent(vm: AppViewModel) {
         tab = tab, onTab = { if (it == tab && it == Tab.PROFILE) settingsOpen = false; tab = it; collection = null; pages = emptyList(); watchDetailOpen = false; watchSearchOpen = false; vm.resetWatchDetail() }, player = player, liked = player.current?.id in likedIds,
         playerActions = PlayerActions(toggle = vm::toggle, next = vm::next, previous = vm::previous, seek = vm::seek, like = { player.current?.let(vm::like) }, open = { nowPlaying = true }, close = { nowPlaying = false },
             lyrics = vm::toggleLyrics, more = { menuFor = player.current }),
-        nowPlaying = nowPlaying, lyrics = lyrics, glass = s.liquidGlass && !tv,
+        nowPlaying = nowPlaying, lyrics = lyrics, glass = s.liquidGlass,
         // Kids profiles on your own Rift don't get Watch: its catalogue isn't filtered by age rating.
         tabs = if (account.isKids) Tab.entries - Tab.WATCH else Tab.entries,
     ) { pad ->
@@ -492,7 +496,7 @@ fun MainScaffold(
 ) {
     if (LocalIsTv.current) {
         Box(Modifier.fillMaxSize().background(Rift.Bg)) {
-            TvMainScaffold(tab, onTab, player, liked, playerActions, tabs, content)
+            TvMainScaffold(tab, onTab, player, liked, playerActions, tabs, glass, content)
             AnimatedVisibility(nowPlaying && player.current != null, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
                 NowPlayingScreen(player, liked, playerActions, lyrics = lyrics)
             }
@@ -541,17 +545,29 @@ fun MainScaffold(
     }
 }
 
-/** TV layout: a left navigation rail that works with a remote and a now-playing bar at the bottom. */
+/**
+ * TV layout: a left navigation rail that works with a remote and a now-playing bar at the bottom. With [glass] (off by
+ * default) the menu, its selected item and the bar are glass panels: see-through with lit edges, but no live blur or
+ * refraction, which TV chips are too slow for.
+ */
 @Composable
 private fun TvMainScaffold(
-    tab: Tab, onTab: (Tab) -> Unit, player: PlayerState, liked: Boolean, playerActions: PlayerActions, tabs: List<Tab>,
+    tab: Tab, onTab: (Tab) -> Unit, player: PlayerState, liked: Boolean, playerActions: PlayerActions, tabs: List<Tab>, glass: Boolean,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val focusMemory = LocalTvFocus.current
-    Column(Modifier.fillMaxSize().background(Rift.Bg)) {
+    val accent = Rift.Accent
+    // Glass needs something behind it to show through: two soft accent glows down the left edge.
+    val glows = if (!glass) Modifier else Modifier.drawBehind {
+        drawRect(Brush.radialGradient(listOf(accent.copy(alpha = 0.55f), Color.Transparent), center = Offset(0f, size.height * 0.12f), radius = size.height * 0.55f))
+        drawRect(Brush.radialGradient(listOf(accent.copy(alpha = 0.35f), Color.Transparent), center = Offset(size.width * 0.06f, size.height), radius = size.height * 0.65f))
+    }
+    Column(Modifier.fillMaxSize().background(Rift.Bg).then(glows)) {
         Row(Modifier.weight(1f).fillMaxWidth()) {
             Column(
-                Modifier.width(132.dp).fillMaxHeight().background(Brush.verticalGradient(listOf(Rift.Deep, Rift.Bg))).padding(vertical = 18.dp, horizontal = 10.dp),
+                Modifier.width(176.dp).fillMaxHeight()
+                    .then(if (glass) Modifier.padding(start = 8.dp, top = 10.dp, bottom = 10.dp).glassPanel(RoundedCornerShape(24.dp)) else Modifier.background(Brush.verticalGradient(listOf(Rift.Deep, Rift.Bg))))
+                    .padding(vertical = if (glass) 10.dp else 18.dp, horizontal = if (glass) 6.dp else 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Box(Modifier.padding(start = 10.dp, bottom = 14.dp)) { com.nopethedev.riftsolo.ui.components.Logo(32.dp, 21.sp) }
@@ -567,7 +583,10 @@ private fun TvMainScaffold(
                         Modifier.fillMaxWidth()
                             .focusRequester(selectedRequests.getValue(t))
                             .clip(shape)
-                            .background(if (selected) Rift.Accent.copy(alpha = 0.30f) else Color.Transparent)
+                            .then(
+                                if (selected && glass) Modifier.glassPanel(shape, tint = Rift.Accent.copy(alpha = 0.35f))
+                                else Modifier.background(if (selected) Rift.Accent.copy(alpha = 0.30f) else Color.Transparent),
+                            )
                             .clickable { onTab(t) }
                             .tvFocus(shape, tag = "nav-${t.name}")
                             .padding(horizontal = 14.dp, vertical = 14.dp),
@@ -585,13 +604,20 @@ private fun TvMainScaffold(
         }
         if (player.current != null) {
             Box(
-                Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Rift.Bg, Rift.Bg))).padding(horizontal = 12.dp, vertical = 8.dp),
+                if (glass) Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp).glassPanel(RoundedCornerShape(20.dp)).padding(horizontal = 4.dp, vertical = 4.dp)
+                else Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Rift.Bg, Rift.Bg))).padding(horizontal = 12.dp, vertical = 8.dp),
             ) {
                 MiniPlayer(player, liked, playerActions, Modifier.tvFocus(RoundedCornerShape(14.dp), tag = "tv-mini-player", register = true))
             }
         }
     }
 }
+
+/** A still "glass" surface: a diagonal sheen over a faint tint, with light catching the top edge. */
+private fun Modifier.glassPanel(shape: Shape, tint: Color = Color.White.copy(alpha = 0.05f)): Modifier = clip(shape)
+    .background(tint)
+    .background(Brush.linearGradient(0f to Color.White.copy(alpha = 0.16f), 0.42f to Color.White.copy(alpha = 0.04f), 0.65f to Color.White.copy(alpha = 0.02f), 1f to Color.White.copy(alpha = 0.10f)))
+    .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.40f), Color.White.copy(alpha = 0.08f), Color.White.copy(alpha = 0.18f))), shape)
 
 @Composable
 private fun ProfileOrSettings(settings: Boolean, state: ProfileState, actions: ProfileActions, pad: PaddingValues) =
