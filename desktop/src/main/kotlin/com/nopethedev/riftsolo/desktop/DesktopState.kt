@@ -26,6 +26,7 @@ import com.nopethedev.riftsolo.core.taste.Discovery
 import com.nopethedev.riftsolo.core.taste.Recommender
 import com.nopethedev.riftsolo.core.taste.Taste
 import com.nopethedev.riftsolo.core.taste.TasteProfile
+import com.nopethedev.riftsolo.core.vidrift.VidriftClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -70,7 +71,7 @@ sealed interface Screen {
 }
 
 /** Everything the desktop app runs on (the phone's RiftSoloApp + AppViewModel in one). */
-class DesktopState(dataDir: File = AppDirs.data) {
+class DesktopState(dataDir: File = AppDirs.data, vidrift: VidriftClient = VidriftClient()) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Swing)
     val settingsStore = DesktopSettingsStore(dataDir)
     val settings = settingsStore.settings
@@ -92,6 +93,9 @@ class DesktopState(dataDir: File = AppDirs.data) {
     // Last queue and window (see saveSession).
     val sessionStore = SessionStore(dataDir)
     val session = sessionStore.load()
+    val watch = DesktopWatch(dataDir, scope, media, vidrift)
+    /** Watch and Music are two interfaces, switched from the top bar. Remembered between runs. */
+    val watching = MutableStateFlow(session.watching)
     /** Set by the window so it's saved with the queue. */
     @Volatile var windowInfo: Session = session
 
@@ -118,6 +122,8 @@ class DesktopState(dataDir: File = AppDirs.data) {
         scope.launch { sync.sync() }
         @OptIn(FlowPreview::class)
         scope.launch { library.library.drop(1).debounce(20_000).collect { if (accounts.account.value.signedIn) sync.sync() } }
+        // Signing in or out changes whose Continue Watching and My List Watch shows.
+        scope.launch { accounts.account.map { it.token to it.profileName }.distinctUntilChanged().drop(1).collect { watch.controller.accountChanged() } }
         // Discord presence follows the player.
         scope.launch {
             combine(player.state.map { Triple(it.current, it.isPlaying, it.durationMs) }.distinctUntilChanged(), settings.map { it.discordPresence }.distinctUntilChanged()) { a, on -> a to on }
@@ -136,6 +142,13 @@ class DesktopState(dataDir: File = AppDirs.data) {
     fun go(s: Screen) { if (screen.value != s) { history += screen.value; screen.value = s }; if (history.size > 50) history.removeAt(0) }
     fun back() { history.removeLastOrNull()?.let { screen.value = it } }
     val canGoBack get() = history.isNotEmpty()
+
+    /** Switching to Watch pauses the music, so it doesn't play on out of sight. */
+    fun showWatch(on: Boolean) {
+        if (on && player.state.value.isPlaying) player.toggle()
+        if (!on) watch.stop()
+        watching.value = on
+    }
 
     // ---- playback ----
     fun play(queue: List<Track>, index: Int, context: String = "") {
@@ -276,6 +289,8 @@ class DesktopState(dataDir: File = AppDirs.data) {
     fun toggleFullscreen() { val on = !fullscreen.value; fullscreen.value = on; if (on) expanded.value = true }
     /** Esc: out of full screen first, then out of the expanded view. */
     fun escape(): Boolean = when {
+        watching.value && watch.playing.value != null -> { watch.stop(); true }
+        watching.value && watch.detailOpen.value -> { watch.closeDetail(); true }
         fullscreen.value -> { fullscreen.value = false; true }
         expanded.value -> { expanded.value = false; true }
         else -> false
@@ -353,7 +368,7 @@ class DesktopState(dataDir: File = AppDirs.data) {
         // Keep the queue around the current song, so the file stays small.
         val from = (p.index - 100).coerceAtLeast(0)
         val q = p.queue.subList(from, (p.index + 200).coerceAtMost(p.queue.size).coerceAtLeast(from))
-        sessionStore.save(windowInfo.copy(queue = q, index = if (p.index >= 0) p.index - from else -1, positionMs = p.positionMs, context = p.context))
+        sessionStore.save(windowInfo.copy(queue = q, index = if (p.index >= 0) p.index - from else -1, positionMs = p.positionMs, context = p.context, watching = watching.value))
     }
 
     private var shutDown = false
@@ -361,6 +376,7 @@ class DesktopState(dataDir: File = AppDirs.data) {
         if (shutDown) return
         shutDown = true
         runCatching { saveSession() }
+        runCatching { watch.stop() }
         runCatching { discord.clear(); Thread.sleep(400); discord.close() }
         runCatching { player.shutdown() }
         // Saves that were still queued (the last listen, a like a second ago) are written before the app exits.

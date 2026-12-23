@@ -6,11 +6,10 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.nopethedev.riftsolo.RiftSoloApp
+import com.nopethedev.riftsolo.core.watch.WatchController
 import com.nopethedev.riftsolo.core.sync.RiftServer
 import com.nopethedev.riftsolo.core.sync.RiftTitle
-import com.nopethedev.riftsolo.core.sync.RiftVideo
 import com.nopethedev.riftsolo.core.sync.ServerProfile
-import com.nopethedev.riftsolo.core.vidrift.SubtitleTrack
 import com.nopethedev.riftsolo.core.EngineChoice
 import com.nopethedev.riftsolo.core.GENRES
 import com.nopethedev.riftsolo.core.Track
@@ -51,7 +50,6 @@ import com.nopethedev.riftsolo.core.vidrift.MediaCard
 import com.nopethedev.riftsolo.core.vidrift.MediaKind
 import com.nopethedev.riftsolo.core.vidrift.PlayableStream
 import com.nopethedev.riftsolo.core.vidrift.WatchTarget
-import com.nopethedev.riftsolo.ui.watch.WatchUiState
 import com.nopethedev.riftsolo.core.data.ArtistRef
 import com.nopethedev.riftsolo.ui.artist.AlbumPageState
 import com.nopethedev.riftsolo.ui.artist.ArtistPageState
@@ -174,7 +172,7 @@ class AppViewModel(private val app: RiftSoloApp) : ViewModel() {
         }
     }
     fun syncNow() = viewModelScope.launch { app.sync.sync() }
-    fun signOut() = viewModelScope.launch { app.sync.signOut(); _profilePick.value = AuthUi(); serverVideos.clear(); refreshRift() }
+    fun signOut() = viewModelScope.launch { app.sync.signOut(); _profilePick.value = AuthUi(); watching.accountChanged() }
     fun deleteAccount() = viewModelScope.launch { runCatching { app.sync.deleteAccount() } }
     fun setShareCache(on: Boolean) = app.sync.setShareCache(on)
 
@@ -396,170 +394,25 @@ class AppViewModel(private val app: RiftSoloApp) : ViewModel() {
     fun refreshCacheSize() = viewModelScope.launch { _cacheBytes.value = app.cache.sizeBytes() }
     fun clearCache() = viewModelScope.launch { app.cache.clear(); _cacheBytes.value = app.cache.sizeBytes() }
 
-    // ---------------- watch (VidRift movies & TV) ----------------
-    private val _watch = MutableStateFlow(WatchUiState())
-    val watch = _watch.asStateFlow()
-    private var watchHomeJob: Job? = null
-    private var watchSearchJob: Job? = null
-    private var watchDetailJob: Job? = null
-    private var watchSeasonJob: Job? = null
-    private var watchDetailCard: MediaCard? = null
+    // ---------------- watch (VidRift movies & TV, and your own Rift's) ----------------
+    private val watching = WatchController(viewModelScope, app.vidrift, app.media, app.watchStore, saveScope = app.scope)
+    val watch = watching.state
 
-    /** Your own Rift's Watch rows; cleared when not signed in to one. */
-    fun refreshRift() = viewModelScope.launch {
-        if (!app.media.on) { _watch.update { it.copy(rift = null) }; return@launch }
-        val feed = try { app.media.feed() } catch (e: CancellationException) { throw e } catch (e: Exception) { return@launch }
-        _watch.update { it.copy(rift = feed) }
-    }
-
-    fun setListed(t: RiftTitle, listed: Boolean) = viewModelScope.launch {
-        _watch.update { s -> s.copy(rift = s.rift?.let { r -> r.copy(myList = r.myList.filterNot { it.tmdbId == t.tmdbId && it.kind == t.kind }.let { if (listed) listOf(t) + it else it }) }) }
-        runCatching { app.media.setListed(t, listed) }
-        refreshRift()
-    }
-
-    fun removeContinue(t: RiftTitle) = viewModelScope.launch {
-        _watch.update { s -> s.copy(rift = s.rift?.let { r -> r.copy(continueWatching = r.continueWatching.filterNot { it.tmdbId == t.tmdbId && it.kind == t.kind }) }) }
-        runCatching { app.media.remove(t.tmdbId, t.kind) }
-        refreshRift()
-    }
-
-    fun loadWatchHome(force: Boolean = false) {
-        refreshRift()
-        val cur = _watch.value
-        if (!force && (cur.homeLoading || cur.home.isNotEmpty())) return
-        watchHomeJob?.cancel()
-        _watch.update { it.copy(homeLoading = true, homeError = null) }
-        watchHomeJob = viewModelScope.launch {
-            try {
-                val rows = app.vidrift.home()
-                _watch.update { it.copy(home = rows, homeLoading = false, homeError = null) }
-            } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                _watch.update { it.copy(homeLoading = false, homeError = e.message ?: "Couldn't load Watch") }
-            }
-        }
-    }
-
-    fun setWatchQuery(q: String) {
-        watchSearchJob?.cancel()
-        _watch.update { it.copy(query = q, searchError = if (q.isBlank()) null else it.searchError, searched = if (q.isBlank()) false else it.searched, searchResults = if (q.isBlank()) emptyList() else it.searchResults, searchLoading = q.isNotBlank()) }
-        if (q.isBlank()) return
-        watchSearchJob = viewModelScope.launch {
-            delay(650)
-            runWatchSearch(q)
-        }
-    }
-
-    fun submitWatchSearch() {
-        val q = _watch.value.query.trim()
-        if (q.isEmpty()) return
-        watchSearchJob?.cancel()
-        watchSearchJob = viewModelScope.launch { runWatchSearch(q) }
-    }
-
-    private suspend fun runWatchSearch(q: String) {
-        _watch.update { it.copy(searchLoading = true, searchError = null) }
-        try {
-            val results = app.vidrift.search(q)
-            if (_watch.value.query.trim() == q) _watch.update { it.copy(searchResults = results, searchLoading = false, searchError = null, searched = true) }
-        } catch (e: CancellationException) { throw e } catch (e: Exception) {
-            if (_watch.value.query.trim() == q) _watch.update { it.copy(searchLoading = false, searchError = e.message ?: "Search failed", searchResults = emptyList(), searched = true) }
-        }
-    }
-
-    fun openWatchDetail(card: MediaCard) {
-        watchDetailCard = card
-        watchDetailJob?.cancel()
-        watchSeasonJob?.cancel()
-        _watch.update { it.copy(detail = null, detailLoading = true, detailError = null, episodes = emptyList(), episodesLoading = false, episodesError = null, season = 1) }
-        watchDetailJob = viewModelScope.launch {
-            try {
-                val d = app.vidrift.detail(card.kind, card.id)
-                val resume = _watch.value.resumeFor(card.kind, card.id)?.season
-                val firstSeason = d.seasons.firstOrNull { it.number == resume }?.number ?: d.seasons.firstOrNull()?.number ?: 1
-                _watch.update { it.copy(detail = d, detailLoading = false, detailError = null, season = firstSeason) }
-                if (card.kind == MediaKind.TV) loadWatchSeason(card.id, firstSeason)
-            } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                _watch.update { it.copy(detailLoading = false, detailError = e.message ?: "Couldn't open this title") }
-            }
-        }
-    }
-
-    fun retryWatchDetail() {
-        val card = _watch.value.detail?.card ?: watchDetailCard ?: return
-        watchDetailJob?.cancel()
-        watchSeasonJob?.cancel()
-        _watch.update { it.copy(detailError = null, episodesError = null) }
-        if (_watch.value.detail == null) _watch.update { it.copy(detailLoading = true) }
-        watchDetailJob = viewModelScope.launch {
-            try {
-                val fresh = app.vidrift.detail(card.kind, card.id)
-                val season = if (fresh.seasons.any { it.number == _watch.value.season }) _watch.value.season else fresh.seasons.firstOrNull()?.number ?: 1
-                _watch.update { it.copy(detail = fresh, detailLoading = false, detailError = null, season = season) }
-                if (card.kind == MediaKind.TV) loadWatchSeason(card.id, season)
-            } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                _watch.update { it.copy(detailLoading = false, detailError = e.message ?: "Couldn't open this title") }
-            }
-        }
-    }
-
-    private fun loadWatchSeason(tvId: Int, season: Int) {
-        watchSeasonJob?.cancel()
-        _watch.update { it.copy(season = season, episodes = emptyList(), episodesLoading = true, episodesError = null) }
-        watchSeasonJob = viewModelScope.launch {
-            try {
-                val eps = app.vidrift.season(tvId, season)
-                _watch.update { it.copy(episodes = eps, episodesLoading = false, episodesError = null) }
-            } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                _watch.update { it.copy(episodesLoading = false, episodesError = e.message ?: "Couldn't load this season") }
-            }
-        }
-    }
-
-    fun selectWatchSeason(season: Int) {
-        val d = _watch.value.detail ?: return
-        if (_watch.value.season == season && _watch.value.episodes.isNotEmpty()) return
-        loadWatchSeason(d.card.id, season)
-    }
-
-    /** The library's file on your own Rift, per title, from the last [resolveWatchStreams]. */
-    private val serverVideos = java.util.concurrent.ConcurrentHashMap<WatchTarget, RiftVideo>()
-
-    /** Your server's copy first when it has the title; VidRift otherwise (and as the fallback if that copy won't play). */
-    suspend fun resolveWatchStreams(target: WatchTarget): List<PlayableStream> {
-        val own = app.media.video(target.kind.api, target.tmdbId, target.season, target.episode)
-        if (own == null) { serverVideos.remove(target); return app.vidrift.resolveStreams(target.kind, target.tmdbId, target.season, target.episode) }
-        serverVideos[target] = own
-        return listOf(PlayableStream(url = own.url, kind = "file", source = "rift", subtitles = own.subtitles.map { SubtitleTrack(it.language, it.label, it.url) }))
-    }
-
-    suspend fun resolveWatchFallbackStreams(target: WatchTarget): List<PlayableStream> {
-        val primary = if (serverVideos.containsKey(target)) runCatching { app.vidrift.resolveStreams(target.kind, target.tmdbId, target.season, target.episode) }.getOrDefault(emptyList()) else emptyList()
-        return primary + runCatching { app.vidrift.resolveFallbackStreams(target.kind, target.tmdbId, target.season, target.episode) }.getOrElse { if (primary.isEmpty()) throw it else emptyList() }
-    }
-
-    /** Where to continue this movie or episode, in milliseconds. */
-    fun watchResumeMs(target: WatchTarget): Long {
-        val row = _watch.value.resumeFor(target.kind, target.tmdbId)?.takeIf { target.kind == MediaKind.MOVIE || (it.season == target.season && it.episode == target.episode) }
-        val sec = serverVideos[target]?.resumeSec?.takeIf { it > 0 } ?: row?.positionSec ?: 0.0
-        return (sec * 1000).toLong()
-    }
-
-    /** Keeps your own Rift's Continue Watching up to date. */
-    fun watchProgress(target: WatchTarget, positionMs: Long, durationMs: Long) {
-        if (!app.media.on) return
-        serverVideos[target]?.let { serverVideos[target] = it.copy(resumeSec = positionMs / 1000.0) }
-        app.scope.launch {
-            runCatching { app.media.progress(RiftTitle(target.tmdbId, target.kind.api, target.title, posterUrl = target.posterUrl, season = target.season, episode = target.episode, positionSec = positionMs / 1000.0, durationSec = durationMs / 1000.0), target.episodeTitle) }
-            refreshRift()
-        }
-    }
-
-    fun resetWatchDetail() {
-        watchDetailJob?.cancel()
-        watchSeasonJob?.cancel()
-        _watch.update { it.copy(detail = null, detailLoading = false, detailError = null, episodes = emptyList(), episodesLoading = false, episodesError = null) }
-    }
+    fun refreshRift() = watching.refreshFeed()
+    fun setListed(t: RiftTitle, listed: Boolean) = watching.setListed(t, listed)
+    fun removeContinue(t: RiftTitle) = watching.removeContinue(t)
+    fun loadWatchHome(force: Boolean = false) = watching.loadHome(force)
+    fun setWatchQuery(q: String) = watching.setQuery(q)
+    fun submitWatchSearch() = watching.submitSearch()
+    fun openWatchDetail(card: MediaCard) = watching.openDetail(card)
+    fun retryWatchDetail() = watching.retryDetail()
+    fun selectWatchSeason(season: Int) = watching.selectSeason(season)
+    suspend fun resolveWatchStreams(target: WatchTarget) = watching.resolve(target)
+    suspend fun resolveWatchFallbackStreams(target: WatchTarget) = watching.resolveFallback(target)
+    fun watchResumeMs(target: WatchTarget) = watching.resumeMs(target)
+    fun watchProgress(target: WatchTarget, positionMs: Long, durationMs: Long) = watching.progress(target, positionMs, durationMs)
+    fun resetWatchDetail() = watching.resetDetail()
+    suspend fun peekWatch(card: MediaCard) = watching.peek(card)
 
     // ---------------- player & library ----------------
     private val _consentPrompt = MutableStateFlow(false)

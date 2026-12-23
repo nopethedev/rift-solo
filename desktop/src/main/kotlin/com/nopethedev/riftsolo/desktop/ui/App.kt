@@ -96,6 +96,11 @@ fun App(app: DesktopState) {
     val auth by app.auth.collectAsState()
     val panel by app.nowPlayingPanel.collectAsState()
     val expanded by app.expanded.collectAsState()
+    val watching by app.watching.collectAsState()
+    val account by app.accounts.account.collectAsState()
+    // Kids profiles on your own Rift don't get Watch: its catalogue isn't filtered by age rating.
+    val kids = account.isKids
+    LaunchedEffect(kids) { if (kids && app.watching.value) app.showWatch(false) }
     val clipboard = LocalClipboardManager.current
     var addTo by remember { mutableStateOf<Track?>(null) }
     var newPlaylist by remember { mutableStateOf(false) }
@@ -126,8 +131,10 @@ fun App(app: DesktopState) {
     SideEffect { Rift.use(settings.accent, settings.background) }
     RiftTheme {
         if (expanded) FullscreenPlayer(app, player.current?.id in likedIds)
+        else if (watching && !kids) WatchView(app)
         else Column(Modifier.fillMaxSize().background(Rift.Side)) {
-            Row(Modifier.weight(1f).fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MusicTopBar(app, showSwitch = !kids)
+            Row(Modifier.weight(1f).fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Sidebar(app, screen, library.playlists, onNew = { newPlaylist = true }, onImport = { importing = true })
                 Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(10.dp)).background(Rift.Bg)) {
                     val ctx = Ctx(app, player.current?.id, likedIds, menu)
@@ -190,17 +197,6 @@ class Ctx(val app: DesktopState, val playingId: String?, val likedIds: Set<Strin
 @Composable
 private fun Sidebar(app: DesktopState, screen: Screen, playlists: List<com.nopethedev.riftsolo.core.Playlist>, onNew: () -> Unit, onImport: () -> Unit) {
     Column(Modifier.width(250.dp).fillMaxHeight()) {
-        Column(Modifier.clip(RoundedCornerShape(10.dp)).background(Rift.Bg).padding(10.dp)) {
-            Row(Modifier.padding(start = 10.dp, top = 6.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(22.dp).clip(RoundedCornerShape(6.dp)).background(Brush.linearGradient(listOf(Rift.AccentLight, Rift.AccentDark))))
-                Spacer(Modifier.width(10.dp))
-                Text("Rift Solo", fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium)
-            }
-            SideItem(Icons.Rounded.Home, "Home", screen == Screen.Home) { app.go(Screen.Home) }
-            SideItem(Icons.Rounded.Search, "Search", screen == Screen.Search) { app.go(Screen.Search) }
-            SideItem(Icons.Rounded.Person, "Profile", screen == Screen.Profile || screen == Screen.Settings) { app.go(Screen.Profile) }
-        }
-        Spacer(Modifier.height(8.dp))
         Column(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(Rift.Bg).padding(10.dp)) {
             Row(Modifier.padding(start = 10.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Your library", Modifier.weight(1f), fontWeight = FontWeight.Bold, color = Rift.Muted)

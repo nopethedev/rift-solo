@@ -141,7 +141,7 @@ fun WatchHomeScreen(state: WatchUiState, actions: WatchActions, contentPadding: 
             WatchRowView(r.row, tv, firstCardFocus = if (rowIndex == 0) firstFocus else null, onOpen = actions.openDetail, marks = r.marks)
         }
         if (state.homeError != null && state.home.isEmpty()) {
-            item { WatchErrorCard(state.homeError, actions.refreshHome) }
+            item { WatchErrorCard(state.homeError.orEmpty(), actions.refreshHome) }
         } else if (state.homeLoading && state.home.isEmpty()) {
             item { WatchHomeSkeleton() }
         } else {
@@ -307,7 +307,7 @@ fun WatchSearchScreen(state: WatchUiState, actions: WatchActions, contentPadding
             }
         }
         if (state.searchError != null) {
-            item { WatchErrorCard(state.searchError) { actions.submitSearch() } }
+            item { WatchErrorCard(state.searchError.orEmpty()) { actions.submitSearch() } }
         } else if (state.searchLoading && state.searchResults.isEmpty()) {
             items(5) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -379,7 +379,7 @@ fun WatchDetailScreen(state: WatchUiState, actions: WatchActions, contentPadding
                     Spacer(Modifier.height(12.dp))
                     Text("Couldn't open this title", style = MaterialTheme.typography.titleLarge)
                     Spacer(Modifier.height(8.dp))
-                    Text(state.detailError, color = Rift.Muted, style = MaterialTheme.typography.bodyMedium)
+                    Text(state.detailError.orEmpty(), color = Rift.Muted, style = MaterialTheme.typography.bodyMedium)
                     Spacer(Modifier.height(16.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Box(Modifier.clip(CircleShape).background(Rift.Surface2).tvClickableFocus(CircleShape) { actions.back() }.padding(horizontal = 18.dp, vertical = 10.dp)) { Text("Back") }
@@ -466,7 +466,7 @@ fun WatchDetailScreen(state: WatchUiState, actions: WatchActions, contentPadding
                             }
                         }
                     }
-                    if (state.detailError != null) Text(state.detailError, color = Rift.Danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 10.dp))
+                    if (state.detailError != null) Text(state.detailError.orEmpty(), color = Rift.Danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 10.dp))
                     if (detail.overview.isNotBlank()) {
                         Spacer(Modifier.height(16.dp))
                         Text(detail.overview, style = MaterialTheme.typography.bodyLarge, color = Rift.Text.copy(alpha = 0.86f), lineHeight = if (tv) 30.sp else 22.sp)
@@ -495,7 +495,7 @@ fun WatchDetailScreen(state: WatchUiState, actions: WatchActions, contentPadding
                 if (state.episodesError != null) {
                     item {
                         Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(state.episodesError, color = Rift.Muted, modifier = Modifier.weight(1f))
+                            Text(state.episodesError.orEmpty(), color = Rift.Muted, modifier = Modifier.weight(1f))
                             Button(actions.retryDetail, shape = CircleShape) { Text("Try again") }
                         }
                     }

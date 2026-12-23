@@ -10,7 +10,11 @@ plugins {
 }
 
 java { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
-kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
+kotlin {
+    compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
+    // The website-style Watch screens, shared with the Android TV app (both compile the same Compose sources).
+    sourceSets.named("main") { kotlin.srcDir("../watch-ui/kotlin") }
+}
 
 val appVersion = "1.3.0-beta"
 
@@ -33,6 +37,8 @@ compose.desktop {
         mainClass = "com.nopethedev.riftsolo.desktop.MainKt"
         jvmArgs += listOf("-Xmx512m", "-Dfile.encoding=UTF-8")
         nativeDistributions {
+            // Files shipped beside the app: CI puts mpv in resources/windows before packaging (see build.yml).
+            appResourcesRootDir.set(project.layout.projectDirectory.dir("resources"))
             targetFormats(TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Dmg, TargetFormat.Deb, TargetFormat.Rpm)
             packageName = "Rift Solo"
             // Installers need plain numbers with MAJOR >= 1 (macOS refuses 0.x); the app shows [appVersion]. The 0.x builds were

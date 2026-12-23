@@ -59,6 +59,17 @@ jobs:
       - name: Linux packaging tools
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y rpm ffmpeg
+      # Watch plays video with mpv (GPL). The Windows installer ships it; Linux and macOS use the system's.
+      - name: Bundle mpv
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          MPV: mpv-v0.41.0-x86_64-pc-windows-msvc
+        run: |
+          curl -fsSL --retry 3 -o mpv.zip "https://github.com/mpv-player/mpv/releases/download/v0.41.0/$MPV.zip"
+          echo "4e197f729f5071c6772f35fffd96e0f36e3e8a044bd9479b136bb09b7c6a80ff  mpv.zip" | sha256sum -c
+          mkdir -p desktop/resources/windows
+          unzip -j mpv.zip mpv.exe vulkan-1.dll -d desktop/resources/windows
       - name: Test
         # The UI render and audio tests need a desktop-like environment; Linux has it headless.
         if: runner.os == 'Linux'
@@ -87,7 +98,8 @@ jobs:
   # Every push to main (and every v* tag) publishes a GitHub release with the APK and the installers.
   release:
     name: Release
-    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    # GitHub sometimes has no free macOS runner for hours; publish what did build rather than nothing.
+    if: ${{ !cancelled() && needs.android.result == 'success' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
     needs: [android, desktop]
     runs-on: ubuntu-latest
     permissions:
@@ -106,6 +118,8 @@ jobs:
       - name: Name files by version
         run: |
           cd dist
+          # Windows and Linux must be there; only macOS may be missing.
+          ls *.exe *.msi *.deb *.rpm
           for f in RiftSolo-*-android.apk; do mv "$f" "RiftSolo-${{ steps.v.outputs.tag }}-android.apk"; done
           ls -la
       - uses: softprops/action-gh-release@v2

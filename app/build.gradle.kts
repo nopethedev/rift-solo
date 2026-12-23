@@ -42,6 +42,8 @@ android {
         isCoreLibraryDesugaringEnabled = true
     }
     buildFeatures { compose = true }
+    // The website-style Watch screens, shared with the desktop app (both compile the same Compose sources).
+    sourceSets { getByName("main") { java.srcDir("../watch-ui/kotlin") } }
     testOptions { unitTests { isIncludeAndroidResources = true } }
 }
 

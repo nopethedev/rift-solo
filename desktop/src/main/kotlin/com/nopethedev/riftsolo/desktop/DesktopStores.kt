@@ -92,6 +92,8 @@ data class Session(
     val x: Int? = null,
     val y: Int? = null,
     val maximized: Boolean = false,
+    /** Watch was showing rather than Music. */
+    val watching: Boolean = false,
 )
 
 class SessionStore(dir: File) {
