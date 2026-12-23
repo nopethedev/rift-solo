@@ -47,6 +47,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -95,12 +98,17 @@ class BrowseActions(
 
 private val Match = Color(0xFF34D399)
 
+/** A narrow touch screen (a phone held upright): smaller margins, a poster-shaped banner, and cards that don't widen. */
+private val LocalCompact = compositionLocalOf { false }
+
 /** The side margin of the page. */
-private val Edge = 24.dp
+private val Edge: Dp
+    @Composable get() = if (LocalCompact.current) 16.dp else 24.dp
 
 /**
  * A section of Watch as on the website: the rotating banner, then rows of posters that open into 16:9 banners when the
- * remote rests on them (TV) or the mouse points at them (desktop). [header] sits above everything (search box).
+ * remote rests on them (TV) or the mouse points at them (desktop). On a phone the banner is upright and a tap opens the
+ * title. [header] sits above everything (search box). [bottomSpace] clears a bar floating over the page.
  */
 @Composable
 fun BrowsePage(
@@ -112,24 +120,29 @@ fun BrowsePage(
     header: (@Composable () -> Unit)? = null,
     /** TV: start with the banner's Play selected. Off when coming back to a card. */
     autoFocus: Boolean = true,
+    bottomSpace: Dp = 32.dp,
 ) {
     val style = LocalWatchStyle.current
     val shelves = remember(state.home, state.rift, state.searchResults, section) { state.shelves(section) }
     val grid = section == WatchSection.MY_LIST || section == WatchSection.SEARCH
     BoxWithConstraints(modifier.fillMaxSize()) {
-        val cardW = (maxWidth * 0.135f).coerceIn(106.dp, 210.dp)
+        val compact = maxWidth < 600.dp && !style.tv
+        val edge = if (compact) 16.dp else 24.dp
+        // A phone's rows show three posters and the edge of a fourth; its grids are three across.
+        val cardW = if (!compact) (maxWidth * 0.135f).coerceIn(106.dp, 210.dp) else if (grid) (maxWidth - edge * 2 - 20.dp) / 3 else (maxWidth - edge - 30.dp) / 3.3f
         val cardH = cardW * 1.5f
-        val heroH = (maxHeight * 0.72f).coerceIn(250.dp, 620.dp)
+        val heroH = if (compact) (maxHeight * 0.68f).coerceIn(320.dp, 540.dp) else (maxHeight * 0.72f).coerceIn(250.dp, 620.dp)
         // Grid sections are rows of as many cards as fit, keeping room for one to open.
-        val perRow = (((maxWidth - Edge * 2 - cardH * (16f / 9f)) / (cardW + 10.dp)).toInt() + 1).coerceAtLeast(2)
+        val perRow = if (compact) 3 else (((maxWidth - edge * 2 - cardH * (16f / 9f)) / (cardW + 10.dp)).toInt() + 1).coerceAtLeast(2)
 
-        LazyColumn(Modifier.fillMaxSize(), listState, contentPadding = PaddingValues(bottom = 32.dp)) {
+        CompositionLocalProvider(LocalCompact provides compact) {
+        LazyColumn(Modifier.fillMaxSize(), listState, contentPadding = PaddingValues(bottom = bottomSpace)) {
             if (header != null) item(key = "header") { header() }
             // The banner keeps its place while the catalogue loads; added later, it would land above what's on screen.
             val waiting = !grid && state.home.isEmpty() && state.homeError == null
             if (shelves.hero.isNotEmpty() || waiting) item(key = "hero") {
                 if (shelves.hero.isNotEmpty()) Hero(shelves.hero, state, actions, heroH, autoFocus)
-                else Box(Modifier.padding(horizontal = Edge).fillMaxWidth().height(heroH).clip(RoundedCornerShape(16.dp)).background(style.surface), contentAlignment = Alignment.Center) {
+                else Box(Modifier.padding(horizontal = edge).fillMaxWidth().height(heroH).clip(RoundedCornerShape(16.dp)).background(style.surface), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = style.accentLight)
                 }
             }
@@ -138,12 +151,12 @@ fun BrowsePage(
                 if (cards != null) {
                     item(key = "title") { RowTitle(if (section == WatchSection.MY_LIST) "My List" else "Results for “${state.query.trim()}”") }
                     items(cards.items.chunked(perRow).withIndex().toList(), key = { "g-${it.index}" }) { (i, chunk) ->
-                        CardRow(Shelf("${cards.id}$i", "", chunk), state, actions, cardW)
+                        Box(Modifier.padding(bottom = if (compact) 10.dp else 0.dp)) { CardRow(Shelf("${cards.id}$i", "", chunk), state, actions, cardW) }
                     }
                 }
             } else {
                 items(shelves.rows, key = { it.id }) { shelf ->
-                    Column {
+                    Column(Modifier.padding(bottom = if (compact) 4.dp else 0.dp)) {
                         RowTitle(shelf.title)
                         CardRow(shelf, state, actions, cardW)
                     }
@@ -155,7 +168,7 @@ fun BrowsePage(
             else if (loading && (section == WatchSection.SEARCH || state.home.isEmpty())) item(key = "loading") {
                 Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = style.accentLight) }
             } else if (error != null) item(key = "error") {
-                Column(Modifier.fillMaxWidth().padding(Edge), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.fillMaxWidth().padding(edge), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(error, color = style.muted, fontSize = 13.sp)
                     Pill("Try again", actions.retry, solid = true)
                 }
@@ -165,8 +178,9 @@ fun BrowsePage(
                     section == WatchSection.SEARCH && state.searched -> "No movies or shows match “${state.query.trim()}”."
                     else -> null
                 }
-                if (empty != null) item(key = "empty") { Text(empty, Modifier.padding(Edge), color = style.muted, fontSize = 14.sp) }
+                if (empty != null) item(key = "empty") { Text(empty, Modifier.padding(edge), color = style.muted, fontSize = 14.sp) }
             }
+        }
         }
     }
 }
@@ -196,6 +210,10 @@ private fun Hero(items: List<ShelfItem>, state: WatchUiState, actions: BrowseAct
     val first = remember { FocusRequester() }
     if (style.tv && autoFocus) LaunchedEffect(Unit) { delay(150); runCatching { first.requestFocus() } }
     val shape = RoundedCornerShape(16.dp)
+    if (LocalCompact.current) {
+        UprightHero(items, index, { index = it }, d, state, actions, height)
+        return
+    }
 
     Box(
         Modifier.padding(horizontal = Edge).fillMaxWidth().height(height).clip(shape).background(style.surface)
@@ -228,6 +246,43 @@ private fun Hero(items: List<ShelfItem>, state: WatchUiState, actions: BrowseAct
                 repeat(items.size) { n ->
                     Box(Modifier.clip(CircleShape).clickable { index = n }.padding(vertical = 4.dp)) {
                         Box(Modifier.width(if (n == index) 24.dp else 10.dp).height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = if (n == index) 1f else 0.3f)))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The banner on a phone: the poster, with the title and buttons centred under it. */
+@Composable
+private fun UprightHero(items: List<ShelfItem>, index: Int, select: (Int) -> Unit, detail: MediaDetail?, state: WatchUiState, actions: BrowseActions, height: Dp) {
+    val style = LocalWatchStyle.current
+    val item = items[index.coerceIn(0, items.lastIndex)]
+    val card = item.card
+    val shape = RoundedCornerShape(16.dp)
+    Box(Modifier.padding(horizontal = Edge).fillMaxWidth().height(height).clip(shape).background(style.surface).border(1.dp, Color.White.copy(alpha = 0.12f), shape).clickable { actions.open(card) }) {
+        Crossfade(card.posterUrl ?: detail?.backdropUrl ?: card.backdropUrl, animationSpec = tween(700), label = "hero") { url ->
+            AsyncImage(url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
+        }
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.4f to Color.Transparent, 0.75f to Color.Black.copy(alpha = 0.72f), 1f to Color.Black.copy(alpha = 0.95f))))
+        Text(
+            if (item.inLibrary) "In your library" else "Trending this week",
+            Modifier.align(Alignment.TopStart).padding(12.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 12.dp, vertical = 5.dp),
+            color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+        )
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Text(card.title, color = Color.White, fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+            Facts(card, detail)
+            Row(Modifier.padding(top = 3.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Pill("Play", { actions.play(card) }, icon = Icons.Rounded.PlayArrow, solid = true)
+                Pill("More info", { actions.open(card) }, icon = Icons.Rounded.Info, glass = true)
+                val listed = state.listed(card.kind, card.id)
+                Pill(null, { actions.toggleList(card) }, icon = if (listed) Icons.Rounded.Check else Icons.Rounded.Add, glass = true, contentDescription = if (listed) "Remove from My List" else "Add to My List")
+            }
+            if (items.size > 1) Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                repeat(items.size) { n ->
+                    Box(Modifier.clip(CircleShape).clickable { select(n) }.padding(vertical = 4.dp)) {
+                        Box(Modifier.width(if (n == index) 22.dp else 10.dp).height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = if (n == index) 1f else 0.3f)))
                     }
                 }
             }
@@ -286,8 +341,9 @@ private fun ExpandingCard(rowId: String, item: ShelfItem, state: WatchUiState, a
     var focused by remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf(false) }
     val into = remember { BringIntoViewRequester() }
+    val compact = LocalCompact.current
     LaunchedEffect(hovered, focused) {
-        if (!hovered && !focused) { expanded = false; return@LaunchedEffect }
+        if (compact || (!hovered && !focused)) { expanded = false; return@LaunchedEffect }
         delay(if (focused) 220L else 350L)
         expanded = true
         delay(320) // once it has widened, keep all of it on screen
@@ -331,7 +387,7 @@ private fun ExpandingCard(rowId: String, item: ShelfItem, state: WatchUiState, a
             }
         }
         // Always the same height, so the rows below stay put.
-        Column(Modifier.fillMaxWidth().height(48.dp).padding(top = 7.dp)) {
+        if (!compact) Column(Modifier.fillMaxWidth().height(48.dp).padding(top = 7.dp)) {
             if (expanded) {
                 Facts(card, detail)
                 val overview = detail?.overview?.takeIf { it.isNotBlank() } ?: card.overview

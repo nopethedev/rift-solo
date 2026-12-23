@@ -4,7 +4,7 @@
 
 The lightweight, portable Rift, for **Android, Windows, Linux and macOS**. It's an app (Kotlin, Jetpack Compose / Compose Desktop, Material 3) that searches, plays and collects music with no Rift server needed: songs are found through Lavalink nodes (public ones built in, or your own) and their audio is extracted on the phone by [NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor).
 
-- **Watch**: movies and TV shows next to the music. On **Android TV** and **desktop** it looks like the Rift website: a Watch | Music switch and Home / TV Shows / Movies / My List on top, a rotating banner, and rows of posters that open into 16:9 banners when you rest on them. Continue Watching and My List are kept on the device (or on your own Rift). TV opens on Watch.
+- **Watch**: movies and TV shows next to the music. It looks like the Rift website: tapping Watch swaps the whole interface, with a Watch | Music switch on top and Home / TV Shows / Movies / My List (a bottom bar on phones, the top bar on TV and desktop), a rotating banner, and rows of posters (on TV and desktop they open into 16:9 banners when you rest on them). Continue Watching and My List are kept on the device (or on your own Rift). TV opens on Watch.
 - **Tabs**: Home (a feed built from the genres you pick), Search (browse tiles + results from YouTube / SoundCloud), Library (liked songs, history, playlists) and Profile (engine settings, components, stats).
 - **Onboarding**: welcome → name and avatar → 3+ genres → where to search (Lavalink nodes, or the phone) → background playback (battery optimisation off + notification permission, with an extra hint on brands like Xiaomi / Samsung that kill background apps) → the sources are checked automatically, plus the "Allow all songs" consent.
 - **Playlists**: add songs from a search sheet inside the playlist, remove / rename / delete, and a "Recommended" list at the end built from the playlist's songs. Spotify playlists and albums can be imported from a share link.
@@ -110,7 +110,7 @@ core/      shared by Android and desktop (plain Kotlin/JVM)
   sync/                     RiftServer client, AccountStore, SyncManager, LibraryMerge
   vidrift/, watch/          Movie/TV catalogue and streams; Watch's logic, Continue Watching and My List
 app/       Android: Media3 player, DataStore settings, Compose UI, liquid glass
-watch-ui/  the website-style Watch screens, compiled into both Android TV and desktop
+watch-ui/  the website-style Watch screens, compiled into both the Android app and desktop
 desktop/   Windows/macOS/Linux: Compose Desktop UI, Lavaplayer audio, mpv video, Discord presence
 ```
 

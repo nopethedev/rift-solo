@@ -142,12 +142,10 @@ import com.nopethedev.riftsolo.ui.tv.TvFocusMemory
 import com.nopethedev.riftsolo.ui.tv.isTvDevice
 import com.nopethedev.riftsolo.ui.tv.tvClickableFocus
 import com.nopethedev.riftsolo.ui.tv.tvFocus
-import com.nopethedev.riftsolo.ui.watch.WatchActions
-import com.nopethedev.riftsolo.ui.watch.WatchDetailScreen
-import com.nopethedev.riftsolo.ui.watch.WatchHomeScreen
+import com.nopethedev.riftsolo.ui.watch.PhoneWatchBrowse
+import com.nopethedev.riftsolo.ui.watch.PhoneWatchDetail
+import com.nopethedev.riftsolo.ui.watch.PhoneWatchScaffold
 import com.nopethedev.riftsolo.ui.watch.WatchPlayerScreen
-import com.nopethedev.riftsolo.ui.watch.WatchSearchScreen
-import com.nopethedev.riftsolo.ui.watch.watchCardTag
 import com.nopethedev.riftsolo.core.sync.RiftTitle
 import com.nopethedev.riftsolo.core.vidrift.MediaCard
 import com.nopethedev.riftsolo.core.watch.WatchSection
@@ -262,9 +260,7 @@ private fun RiftSoloRootContent(vm: AppViewModel) {
     val tv = LocalIsTv.current
     val focusMemory = LocalTvFocus.current
     var watchDetailOpen by remember { mutableStateOf(false) }
-    var watchSearchOpen by remember { mutableStateOf(false) }
     var watchPlayer by remember { mutableStateOf<WatchTarget?>(null) }
-    var watchOriginTag by remember { mutableStateOf<String?>(null) }
     var menuFor by remember { mutableStateOf<Track?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     /** Artist / album pages opened on top of the current tab, newest last. */
@@ -277,10 +273,11 @@ private fun RiftSoloRootContent(vm: AppViewModel) {
     var deleting by remember { mutableStateOf<String?>(null) }
 
     var tab by rememberSaveable { mutableStateOf(if (tv) Tab.WATCH else Tab.HOME) }
-    /** TV: the section picked in the top bar, and the card to return to from a title page. */
+    /** Watch's section, and on TV the card to return to from a title page. */
     var section by rememberSaveable { mutableStateOf(WatchSection.HOME) }
     var restoreCard by remember { mutableStateOf<String?>(null) }
     val watchPages = rememberSaveableStateHolder()
+    var fromWatch by rememberSaveable { mutableStateOf(false) }
     val homeTab = if (tv && !account.isKids) Tab.WATCH else Tab.HOME
     var collection by remember { mutableStateOf<Collection?>(null) }
     var nowPlaying by rememberSaveable { mutableStateOf(false) }
@@ -294,29 +291,24 @@ private fun RiftSoloRootContent(vm: AppViewModel) {
     LaunchedEffect(tab) {
         if (tab == Tab.WATCH) {
             vm.loadWatchHome()
-            if (tv && player.isPlaying) vm.toggle() // Watch has no music bar, so music doesn't play on out of sight
+            if (player.isPlaying) vm.toggle() // Watch has no music bar, so music doesn't play on out of sight
         }
     }
-    LaunchedEffect(account.isKids) { if (account.isKids && tab == Tab.WATCH) { tab = Tab.HOME; watchDetailOpen = false; watchSearchOpen = false; watchPlayer = null } }
-    LaunchedEffect(watchDetailOpen, watchSearchOpen, tab) {
-        if (tab == Tab.WATCH && !watchDetailOpen && !watchSearchOpen) {
-            kotlinx.coroutines.delay(140)
-            watchOriginTag?.let { focusMemory?.restore(it) }
-        }
-    }
+    LaunchedEffect(account.isKids) { if (account.isKids && tab == Tab.WATCH) { tab = Tab.HOME; watchDetailOpen = false; watchPlayer = null } }
 
     BackHandler(pages.isNotEmpty() && !nowPlaying) { pages = pages.dropLast(1) }
     BackHandler(collection != null && pages.isEmpty() && !nowPlaying) { collection = null }
     BackHandler(settingsOpen && tab == Tab.PROFILE && pages.isEmpty() && collection == null && !nowPlaying) { settingsOpen = false }
     BackHandler(tab != homeTab && collection == null && !settingsOpen && !nowPlaying) { tab = homeTab }
-    BackHandler(tv && tab == Tab.WATCH && section != WatchSection.HOME && !watchDetailOpen && !nowPlaying) { section = WatchSection.HOME }
-    BackHandler(watchSearchOpen && !watchDetailOpen && !nowPlaying) { watchSearchOpen = false }
+    // The profile opened from Watch's top bar goes back to Watch.
+    BackHandler(fromWatch && tab == Tab.PROFILE && !settingsOpen && pages.isEmpty() && !nowPlaying) { tab = Tab.WATCH }
+    BackHandler(tab == Tab.WATCH && section != WatchSection.HOME && !watchDetailOpen && !nowPlaying) { section = WatchSection.HOME }
     BackHandler(watchDetailOpen && !nowPlaying) { watchDetailOpen = false; vm.resetWatchDetail() }
 
     CompositionLocalProvider(LocalTrackMenu provides { t: Track -> menuFor = t }) {
     Box(Modifier.fillMaxSize()) {
     MainScaffold(
-        tab = tab, onTab = { if (it == tab && it == Tab.PROFILE) settingsOpen = false; tab = it; collection = null; pages = emptyList(); watchDetailOpen = false; watchSearchOpen = false; vm.resetWatchDetail() }, player = player, liked = player.current?.id in likedIds,
+        tab = tab, onTab = { if (it == tab && it == Tab.PROFILE) settingsOpen = false; fromWatch = tab == Tab.WATCH && it == Tab.PROFILE; if (fromWatch) settingsOpen = false; tab = it; collection = null; pages = emptyList(); watchDetailOpen = false; vm.resetWatchDetail() }, player = player, liked = player.current?.id in likedIds,
         playerActions = PlayerActions(toggle = vm::toggle, next = vm::next, previous = vm::previous, seek = vm::seek, like = { player.current?.let(vm::like) }, open = { nowPlaying = true }, close = { nowPlaying = false },
             lyrics = vm::toggleLyrics, more = { menuFor = player.current }),
         nowPlaying = nowPlaying, lyrics = lyrics, glass = s.liquidGlass,
@@ -325,7 +317,8 @@ private fun RiftSoloRootContent(vm: AppViewModel) {
         avatar = s.avatar,
         section = section,
         onSection = { section = it; restoreCard = null; watchDetailOpen = false; vm.resetWatchDetail() },
-        bare = tv && tab == Tab.WATCH && watchDetailOpen,
+        bare = tab == Tab.WATCH && (watchDetailOpen || (!tv && watchPlayer != null)),
+        query = watch.query, onQuery = vm::setWatchQuery, onSearch = vm::submitWatchSearch,
     ) { pad ->
         val c = collection
         val page = pages.lastOrNull()
@@ -392,29 +385,18 @@ private fun RiftSoloRootContent(vm: AppViewModel) {
                     peek = vm::peekWatch,
                 ), restoreCard, query = vm::setWatchQuery, submit = vm::submitWatchSearch)
             } else {
-                if (watchDetailOpen) {
-                    WatchDetailScreen(watch, WatchActions(
-                        back = { watchDetailOpen = false; vm.resetWatchDetail() },
-                        play = { watchPlayer = it },
-                        selectSeason = vm::selectWatchSeason,
-                        setListed = { t, on -> vm.setListed(t, on) },
-                        removeContinue = { vm.removeContinue(it) },
-                        retryDetail = vm::retryWatchDetail,
-                    ), pad)
-                } else if (watchSearchOpen) {
-                    WatchSearchScreen(watch, WatchActions(
-                        back = { watchSearchOpen = false },
-                        query = vm::setWatchQuery,
-                        submitSearch = vm::submitWatchSearch,
-                        openDetail = { c -> watchOriginTag = watchCardTag(c); vm.openWatchDetail(c); watchDetailOpen = true },
-                    ), pad)
-                } else {
-                    WatchHomeScreen(watch, WatchActions(
-                        openDetail = { c -> watchOriginTag = watchCardTag(c); vm.openWatchDetail(c); watchDetailOpen = true },
-                        openSearch = { watchOriginTag = "watch-search-btn"; watchSearchOpen = true },
-                        refreshHome = { vm.loadWatchHome(true) },
-                    ), pad)
-                }
+                val open = { c: MediaCard -> vm.openWatchDetail(c); watchDetailOpen = true }
+                if (watchDetailOpen) PhoneWatchDetail(watch, DetailActions(
+                    back = { watchDetailOpen = false; vm.resetWatchDetail() }, play = { watchPlayer = it }, selectSeason = vm::selectWatchSeason,
+                    setListed = { t, on -> vm.setListed(t, on) }, removeContinue = { vm.removeContinue(it) }, retry = vm::retryWatchDetail,
+                )) else PhoneWatchBrowse(watchPages, watch, section, BrowseActions(
+                    open = open,
+                    play = { c -> watchPlayer = watch.playTarget(c) },
+                    toggleList = { c -> vm.setListed(RiftTitle(c.id, c.kind.api, c.title, year = c.year.toIntOrNull(), posterUrl = c.posterUrl), !watch.listed(c.kind, c.id)) },
+                    removeContinue = { vm.removeContinue(it) },
+                    retry = { vm.loadWatchHome(true) },
+                    peek = vm::peekWatch,
+                ), pad.calculateBottomPadding())
             }
             Tab.LIBRARY -> LibraryScreen(
                 LibraryState(s.avatar, library.liked, library.recent, library.playlists),
@@ -529,7 +511,7 @@ fun profileState(
     engine = s.engine, providers = s.providers, nodes = s.nodes, allowAllSongs = s.allowAllSongs, nodeStatus = nodeStatus, components = components,
 )
 
-/** Bottom navigation + mini player + full-screen player; shared by the app and the screenshot tests. */
+/** Bottom navigation + mini player + full-screen player, or Watch's own frame; shared by the app and the screenshot tests. */
 @Composable
 fun MainScaffold(
     tab: Tab, onTab: (Tab) -> Unit, player: PlayerState, liked: Boolean, playerActions: PlayerActions, nowPlaying: Boolean,
@@ -540,6 +522,9 @@ fun MainScaffold(
     section: WatchSection = WatchSection.HOME,
     onSection: (WatchSection) -> Unit = {},
     bare: Boolean = false,
+    query: String = "",
+    onQuery: (String) -> Unit = {},
+    onSearch: () -> Unit = {},
     content: @Composable (PaddingValues) -> Unit,
 ) {
     if (LocalIsTv.current) {
@@ -548,6 +533,13 @@ fun MainScaffold(
             AnimatedVisibility(nowPlaying && player.current != null, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
                 NowPlayingScreen(player, liked, playerActions, lyrics = lyrics)
             }
+        }
+        return
+    }
+    // Watch is its own interface: the music tabs and player make way for Watch's top bar and tabs.
+    if (tab == Tab.WATCH) {
+        PhoneWatchScaffold(section, onSection, { onTab(Tab.HOME) }, avatar, { onTab(Tab.PROFILE) }, query, onQuery, onSearch, glass, bare) { bottom ->
+            content(PaddingValues(bottom = bottom))
         }
         return
     }

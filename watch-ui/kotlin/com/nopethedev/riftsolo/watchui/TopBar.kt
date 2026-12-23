@@ -27,23 +27,25 @@ import androidx.compose.ui.unit.sp
 
 /** The "Watch | Music" switch in the middle of the top bar. Picking the other side swaps the whole interface. */
 @Composable
-fun AppSwitch(watch: Boolean, onSwitch: (watch: Boolean) -> Unit) {
+fun AppSwitch(watch: Boolean, onSwitch: (watch: Boolean) -> Unit, icons: Boolean = true) {
     Row(Modifier.glass(CircleShape).padding(3.dp), verticalAlignment = Alignment.CenterVertically) {
-        Pill("Watch", { onSwitch(true) }, icon = Icons.Rounded.Movie, solid = watch, focus = "app-watch")
-        Pill("Music", { onSwitch(false) }, icon = Icons.Rounded.MusicNote, solid = !watch, focus = "app-music")
+        Pill("Watch", { onSwitch(true) }, icon = Icons.Rounded.Movie.takeIf { icons }, solid = watch, focus = "app-watch")
+        Pill("Music", { onSwitch(false) }, icon = Icons.Rounded.MusicNote.takeIf { icons }, solid = !watch, focus = "app-music")
     }
 }
 
-/** The logo on the right of the top bar. */
+/** The logo; [name] off leaves just the mark, for narrow screens. */
 @Composable
-fun RiftLogo() {
+fun RiftLogo(name: Boolean = true) {
     val style = LocalWatchStyle.current
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(24.dp).clip(RoundedCornerShape(7.dp)).background(Brush.linearGradient(listOf(style.accentLight, style.accent))), contentAlignment = Alignment.Center) {
             Text("R", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Black)
         }
-        Spacer(Modifier.width(7.dp))
-        Text("Rift Solo", color = style.text, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false)
+        if (name) {
+            Spacer(Modifier.width(7.dp))
+            Text("Rift Solo", color = style.text, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false)
+        }
     }
 }
 
