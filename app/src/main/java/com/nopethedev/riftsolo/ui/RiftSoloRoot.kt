@@ -172,6 +172,8 @@ enum class Tab(val label: String, val on: ImageVector, val off: ImageVector) {
     PROFILE("Profile", Icons.Rounded.Person, Icons.Outlined.Person),
 }
 
+private val MUSIC_TABS = setOf(Tab.HOME, Tab.SEARCH, Tab.LIBRARY)
+
 @Composable
 fun RiftSoloRoot(vm: AppViewModel) {
     val context = LocalContext.current
@@ -212,9 +214,14 @@ private fun RiftSoloRootContent(vm: AppViewModel) {
         Box(Modifier.fillMaxSize().background(Rift.Bg), contentAlignment = Alignment.Center) { Spinner(Modifier.size(40.dp)) }
         return
     }
-    if (!s.onboarded) {
+    val account by vm.account.collectAsStateWithLifecycle()
+    val tv = LocalIsTv.current
+    var tab by rememberSaveable { mutableStateOf(if (tv) Tab.WATCH else Tab.HOME) }
+    // The setup is about music. A TV opens on Watch, so it only asks once Music is opened; phones ask right away.
+    if (!s.onboarded && (!tv || tab in MUSIC_TABS)) {
         val o by vm.onboarding.collectAsStateWithLifecycle()
         BackHandler(o.step > 0) { vm.onboardingBack() }
+        BackHandler(tv && o.step == 0 && !account.isKids) { tab = Tab.WATCH }
         val oem = remember { if (Battery.aggressiveOem) Build.MANUFACTURER.replaceFirstChar(Char::uppercase) else null }
         OnboardingScreen(o.copy(batteryUnrestricted = system.batteryUnrestricted, notificationsAllowed = system.notificationsAllowed, manufacturer = oem), OnboardingActions(
             next = vm::onboardingNext, back = vm::onboardingBack,
@@ -245,7 +252,6 @@ private fun RiftSoloRootContent(vm: AppViewModel) {
     val taste by vm.taste.collectAsStateWithLifecycle()
     val importState by vm.import.collectAsStateWithLifecycle()
     val cacheBytes by vm.cacheBytes.collectAsStateWithLifecycle()
-    val account by vm.account.collectAsStateWithLifecycle()
     val syncState by vm.syncState.collectAsStateWithLifecycle()
     val auth by vm.auth.collectAsStateWithLifecycle()
     val serverProfiles by vm.serverProfiles.collectAsStateWithLifecycle()
@@ -257,7 +263,6 @@ private fun RiftSoloRootContent(vm: AppViewModel) {
     val watch by vm.watch.collectAsStateWithLifecycle()
     val app = context.applicationContext as com.nopethedev.riftsolo.RiftSoloApp
     val updateState by app.updater.state.collectAsStateWithLifecycle()
-    val tv = LocalIsTv.current
     val focusMemory = LocalTvFocus.current
     var watchDetailOpen by remember { mutableStateOf(false) }
     var watchPlayer by remember { mutableStateOf<WatchTarget?>(null) }
@@ -272,7 +277,6 @@ private fun RiftSoloRootContent(vm: AppViewModel) {
     var renaming by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<String?>(null) }
 
-    var tab by rememberSaveable { mutableStateOf(if (tv) Tab.WATCH else Tab.HOME) }
     /** Watch's section, and on TV the card to return to from a title page. */
     var section by rememberSaveable { mutableStateOf(WatchSection.HOME) }
     var restoreCard by remember { mutableStateOf<String?>(null) }
@@ -499,7 +503,7 @@ private fun RiftSoloRootContent(vm: AppViewModel) {
         )
     }
     if (editProfile) NameDialog("Your name", s.name, "Save", onDismiss = { editProfile = false }) { n -> vm.updateSettings { it.copy(name = n.trim()) }; editProfile = false }
-    if (s.onboarded) com.nopethedev.riftsolo.ui.updater.UpdateDialog(updateState, onUpdate = { app.updater.update() }, onLater = { app.updater.later() }, onDismiss = { app.updater.later() })
+    if (s.onboarded || tv) com.nopethedev.riftsolo.ui.updater.UpdateDialog(updateState, onUpdate = { app.updater.update() }, onLater = { app.updater.later() }, onDismiss = { app.updater.later() })
 }
 
 fun profileState(

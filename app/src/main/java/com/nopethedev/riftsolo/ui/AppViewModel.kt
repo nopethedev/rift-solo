@@ -56,6 +56,7 @@ import com.nopethedev.riftsolo.ui.artist.ArtistPageState
 import com.nopethedev.riftsolo.ui.player.LyricsUi
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 
@@ -87,9 +88,15 @@ class AppViewModel(private val app: RiftSoloApp) : ViewModel() {
 
     init {
         viewModelScope.launch {
-            val s = settings.filterNotNull().first()
-            _onboarding.update { it.copy(name = s.name, avatar = s.avatar, genres = s.genres, engine = s.engine, nodes = s.nodes, allowAllSongs = s.allowAllSongs) }
-            if (s.onboarded) startMain()
+            // On TV, Profile is reachable before the music setup, so the setup follows what was changed there.
+            settings.filterNotNull().distinctUntilChangedBy { listOf(it.name, it.avatar, it.genres, it.engine, it.nodes, it.allowAllSongs) }.collect { s ->
+                _onboarding.update { it.copy(name = s.name, avatar = s.avatar, genres = s.genres, engine = s.engine, nodes = s.nodes, allowAllSongs = s.allowAllSongs) }
+            }
+        }
+        viewModelScope.launch {
+            if (settings.filterNotNull().first().onboarded) startMain()
+            // A TV can be signed in (for Watch) without ever having set up music.
+            else if (app.accounts.account.value.signedIn) app.sync.sync()
         }
         viewModelScope.launch {
             components.collect { c -> _onboarding.update { it.copy(components = c) } }
@@ -128,7 +135,7 @@ class AppViewModel(private val app: RiftSoloApp) : ViewModel() {
     /** Coming back to the app: sync if it's been a minute. */
     fun onForeground() {
         val a = app.accounts.account.value
-        if (a.signedIn && System.currentTimeMillis() - a.lastSyncAt > 60_000 && settings.value?.onboarded == true) viewModelScope.launch { app.sync.sync() }
+        if (a.signedIn && System.currentTimeMillis() - a.lastSyncAt > 60_000) viewModelScope.launch { app.sync.sync() }
     }
 
     // ---------------- account & sync ----------------

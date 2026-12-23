@@ -71,6 +71,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import com.nopethedev.riftsolo.ui.tv.LocalIsTv
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -99,6 +104,7 @@ import com.nopethedev.riftsolo.ui.components.Avatar
 import com.nopethedev.riftsolo.ui.components.RMark
 import com.nopethedev.riftsolo.ui.components.Wordmark
 import com.nopethedev.riftsolo.ui.theme.Rift
+import com.nopethedev.riftsolo.ui.tv.tvDp
 import com.nopethedev.riftsolo.ui.tv.tvFocus
 
 data class OnboardingState(
@@ -187,6 +193,10 @@ private fun BottomButtons(state: OnboardingState, actions: OnboardingActions) {
         else -> "Continue"
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp)) {
+        // A remote needs something to start on: coming from Watch's top bar, nothing else holds the focus.
+        val start = remember { FocusRequester() }
+        val tv = LocalIsTv.current
+        LaunchedEffect(Unit) { if (tv) runCatching { start.requestFocus() } }
         Button(
             onClick = {
                 when {
@@ -196,7 +206,7 @@ private fun BottomButtons(state: OnboardingState, actions: OnboardingActions) {
                 }
             },
             enabled = state.canContinue || askBattery || (state.step == LAST_STEP && !state.installing && !state.setupDone),
-            modifier = Modifier.fillMaxWidth().height(52.dp),
+            modifier = Modifier.fillMaxWidth().height(52.dp).focusRequester(start).tvFocus(CircleShape),
             shape = CircleShape,
             colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF0B0B12), disabledContainerColor = Rift.Surface2, disabledContentColor = Rift.Muted),
         ) { Text(label, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
@@ -360,7 +370,7 @@ private fun StatusLine(id: ComponentId, s: ComponentState) {
             }
         }
         Spacer(Modifier.width(14.dp))
-        Text(if (id == ComponentId.EXTRACTOR) "YouTube" else "Lavalink", fontWeight = FontWeight.SemiBold, modifier = Modifier.width(84.dp))
+        Text(if (id == ComponentId.EXTRACTOR) "YouTube" else "Lavalink", fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.width(tvDp(84.dp, 116.dp)))
         val (line, color) = when (s) {
             ComponentState.Idle -> "Waiting" to Rift.Muted
             ComponentState.Skipped -> "Not used" to Rift.Muted

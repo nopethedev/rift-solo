@@ -38,7 +38,8 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
-        // NewPipe Extractor uses newer java.* APIs than old Android versions ship.
+        // NewPipe Extractor uses newer java.* APIs than old Android versions ship. It needs the "nio" flavour of the
+        // library: the plain one leaves out URLEncoder/URLDecoder, which crashes Android 12 and older (most TVs).
         isCoreLibraryDesugaringEnabled = true
     }
     buildFeatures { compose = true }

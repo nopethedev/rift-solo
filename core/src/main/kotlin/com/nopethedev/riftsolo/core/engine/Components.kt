@@ -1,6 +1,7 @@
 package com.nopethedev.riftsolo.core.engine
 
 import com.nopethedev.riftsolo.core.SourceProvider
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -56,7 +57,10 @@ class Components(
         try {
             phone.searchProvider(SourceProvider.YOUTUBE, "never gonna give you up", 1)
             set(ComponentId.EXTRACTOR, ComponentState.Ready("Ready · ${System.currentTimeMillis() - t0} ms"))
-        } catch (e: Exception) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            // Errors too: a method missing on an old Android must show as a failed check, not close the app.
             set(ComponentId.EXTRACTOR, ComponentState.Failed(NewPipeEngine.wrap(e).message ?: "Couldn't reach YouTube"))
         }
     }
