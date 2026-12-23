@@ -42,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -82,6 +83,7 @@ import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.nopethedev.riftsolo.core.vidrift.EpisodeInfo
@@ -104,8 +106,9 @@ private const val WATCH_TAG = "WatchPlayer"
 
 /**
  * Full-screen VidRift player: Media3 ExoPlayer (HLS + progressive) under [PlayerControls]. Phones turn to landscape
- * and hide the system bars. Remote keys: center = play/pause, left/right or rewind/forward = seek, down = the options
- * row, media next/previous = episodes. Back closes a sheet first, then the player.
+ * and hide the system bars; TVs get [TvPlayerControls]. Remote keys: center = play/pause, left/right or rewind/forward
+ * = seek, up = the buttons, down = audio and subtitles, media next/previous = episodes. Back closes a sheet first, then
+ * the player.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
@@ -136,7 +139,11 @@ fun WatchPlayerScreen(
     val hasNext = index < targets.lastIndex
     val hasPrev = index > 0
 
-    val player = remember { ExoPlayer.Builder(context).build() }
+    val player = remember {
+        ExoPlayer.Builder(context)
+            .setLoadControl(DefaultLoadControl.Builder().setBackBuffer(30_000, true).build())
+            .build()
+    }
     var stream by remember { mutableStateOf<PlayableStream?>(null) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -162,11 +169,17 @@ fun WatchPlayerScreen(
     var scrubbing by remember { mutableStateOf(false) }
     /** Counts up on every press, which restarts the wait before the controls fade. */
     var touched by remember { mutableIntStateOf(0) }
-    var skippedBack by remember { mutableIntStateOf(0) }
-    var skippedForward by remember { mutableIntStateOf(0) }
-    val barFocus = remember { FocusRequester() }
-    var barFocused by remember { mutableStateOf(false) }
-    var focusBar by remember { mutableStateOf(false) }
+    /** Where a run of skips is heading. The bar moves at once; the film follows when the presses stop. */
+    var seekTarget by remember { mutableStateOf<Long?>(null) }
+    var seekedFrom by remember { mutableLongStateOf(0L) }
+    /** The point being dragged to on a phone, so its picture is fetched first. */
+    var dragTarget by remember { mutableStateOf<Long?>(null) }
+    val frames = remember(initial, index) { PreviewFrames() }
+    val topFocus = remember { FocusRequester() }
+    val chipsFocus = remember { FocusRequester() }
+    var zone by remember { mutableStateOf(TvZone.TRANSPORT) }
+    /** The TV row the remote is about to move to, once the controls are up. */
+    var goTo by remember { mutableStateOf<TvZone?>(null) }
     val view = LocalView.current
     val activity = remember(context) { context.findActivity() }
     var brightness by remember { mutableFloatStateOf(activity?.currentBrightness() ?: 0.5f) }
@@ -183,7 +196,7 @@ fun WatchPlayerScreen(
 
     fun report() {
         val t = loaded ?: return
-        val pos = player.currentPosition
+        val pos = seekTarget ?: player.currentPosition
         val dur = player.duration
         if (dur > 0 && pos >= 5_000) onProgress(t, pos, dur)
     }
@@ -201,14 +214,28 @@ fun WatchPlayerScreen(
 
     fun seekBy(deltaMs: Long) {
         val dur = player.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
-        val pos = (player.currentPosition + deltaMs).coerceIn(0L, dur)
-        player.seekTo(pos)
+        val from = seekTarget ?: player.currentPosition.also { seekedFrom = it }
+        val pos = (from + deltaMs).coerceIn(0L, dur)
+        seekTarget = pos
         positionMs = pos
         touched++
     }
 
+    fun commitSeek() {
+        seekTarget?.let { player.seekTo(it); positionMs = it }
+        seekTarget = null
+    }
+
+    fun seekNow(positionTo: Long) {
+        seekTarget = null
+        dragTarget = null
+        player.seekTo(positionTo)
+        positionMs = positionTo
+        touched++
+    }
+
     fun goNext() {
-        if (index < targets.lastIndex) { report(); loaded = null; index += 1; controls = true } else player.seekTo(0)
+        if (index < targets.lastIndex) { report(); seekTarget = null; loaded = null; index += 1; controls = true } else seekNow(0)
     }
 
     fun toggle() {
@@ -235,7 +262,7 @@ fun WatchPlayerScreen(
     }
 
     fun goPrev() {
-        if (index > 0) { report(); loaded = null; index -= 1; controls = true } else player.seekTo(0)
+        if (index > 0) { report(); seekTarget = null; loaded = null; index -= 1; controls = true } else seekNow(0)
     }
 
     fun nextIndexAfterFailure(): Int? {
@@ -426,7 +453,7 @@ fun WatchPlayerScreen(
     LaunchedEffect(player) {
         while (isActive) {
             if (player.mediaItemCount > 0) {
-                positionMs = player.currentPosition.coerceAtLeast(0)
+                if (seekTarget == null) positionMs = player.currentPosition.coerceAtLeast(0)
                 bufferedMs = player.bufferedPosition.coerceAtLeast(0)
                 if (player.duration > 0) durationMs = player.duration
             }
@@ -441,8 +468,15 @@ fun WatchPlayerScreen(
         }
     }
 
-    LaunchedEffect(controls, playWanted, isPlaying, scrubbing, panel, touched) {
-        if (controls && isPlaying && !scrubbing && panel == null) {
+    LaunchedEffect(seekTarget) {
+        if (seekTarget != null) {
+            delay(if (tv) 700 else 350)
+            commitSeek()
+        }
+    }
+
+    LaunchedEffect(controls, playWanted, isPlaying, scrubbing, panel, touched, seekTarget) {
+        if (controls && isPlaying && !scrubbing && panel == null && seekTarget == null) {
             delay(4500)
             controls = false
         }
@@ -450,18 +484,17 @@ fun WatchPlayerScreen(
 
     // The remote's home is the screen itself; come back to it when the controls or a sheet go away.
     LaunchedEffect(controls, panel) {
-        if (panel == null && (!controls || !barFocused)) {
-            barFocused = false
+        if (panel == null && (!controls || zone == TvZone.TRANSPORT)) {
+            zone = TvZone.TRANSPORT
             delay(120)
             runCatching { rootFocus.requestFocus() }
         }
     }
-    LaunchedEffect(focusBar) {
-        if (focusBar) {
-            delay(80)
-            runCatching { barFocus.requestFocus() }
-            focusBar = false
-        }
+    LaunchedEffect(goTo) {
+        val to = goTo ?: return@LaunchedEffect
+        delay(80)
+        runCatching { (if (to == TvZone.TOP) topFocus else chipsFocus).requestFocus() }
+        goTo = null
     }
     LaunchedEffect(error) { if (error != null) { locked = false; panel = null } }
 
@@ -486,6 +519,7 @@ fun WatchPlayerScreen(
 
     BackHandler {
         when {
+            seekTarget != null -> { seekTarget = null; positionMs = player.currentPosition } // never mind
             panel != null -> panel = null
             locked -> { locked = false; controls = true; touched++ }
             else -> onBack()
@@ -498,28 +532,48 @@ fun WatchPlayerScreen(
             .onPreviewKeyEvent { e ->
                 if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 touched++
+                // Holding an arrow covers ground faster and faster.
+                val held = e.nativeKeyEvent.repeatCount
+                val step = if (held > 24) 60_000L else if (held > 8) 30_000L else 10_000L
                 when (e.key) {
                     Key.MediaPlayPause -> { controls = true; toggle(); true }
                     Key.MediaPlay -> { controls = true; player.play(); true }
                     Key.MediaPause -> { controls = true; player.pause(); true }
-                    Key.MediaRewind -> { controls = true; skippedBack++; seekBy(-10_000); true }
-                    Key.MediaFastForward -> { controls = true; skippedForward++; seekBy(10_000); true }
+                    Key.MediaRewind -> { controls = true; seekBy(-step); true }
+                    Key.MediaFastForward -> { controls = true; seekBy(step); true }
                     Key.MediaNext -> { goNext(); true }
                     Key.MediaPrevious -> { goPrev(); true }
                     else -> when {
-                        // In a sheet, on the error screen or in the options row the arrows move between buttons.
+                        // In a sheet, on the error screen or in a row of buttons the arrows move between them.
                         panel != null || error != null -> false
-                        barFocused && controls -> if (e.key == Key.DirectionUp) { barFocused = false; runCatching { rootFocus.requestFocus() }; true } else false
-                        e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter || e.key == Key.Spacebar -> { controls = true; toggle(); true }
-                        e.key == Key.DirectionLeft -> { controls = true; skippedBack++; seekBy(-10_000); true }
-                        e.key == Key.DirectionRight -> { controls = true; skippedForward++; seekBy(10_000); true }
-                        e.key == Key.DirectionDown -> { controls = true; focusBar = true; true }
-                        e.key == Key.DirectionUp -> { controls = true; true }
+                        controls && zone != TvZone.TRANSPORT -> {
+                            val back = if (zone == TvZone.TOP) Key.DirectionDown else Key.DirectionUp
+                            val beyond = if (zone == TvZone.TOP) Key.DirectionUp else Key.DirectionDown
+                            if (e.key == back) { zone = TvZone.TRANSPORT; runCatching { rootFocus.requestFocus() } }
+                            e.key == back || e.key == beyond
+                        }
+                        e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter || e.key == Key.Spacebar -> { controls = true; if (seekTarget != null) commitSeek() else toggle(); true }
+                        e.key == Key.DirectionLeft -> { controls = true; seekBy(-step); true }
+                        e.key == Key.DirectionRight -> { controls = true; seekBy(step); true }
+                        e.key == Key.DirectionDown -> { controls = true; goTo = TvZone.CHIPS; true }
+                        e.key == Key.DirectionUp -> { controls = true; goTo = TvZone.TOP; true }
                         else -> false
                     }
                 }
             },
     ) {
+        // Pictures for the seek bar, drawn by a second player that the video covers.
+        Box(Modifier.align(Alignment.Center)) {
+            key(frames) {
+                SeekPreviewLoader(
+                    frames, stream.takeIf { loaded != null }, durationMs,
+                    wanted = { dragTarget ?: seekTarget },
+                    positionMs = { positionMs },
+                    spare = { !buffering && !loading && (!playWanted || bufferedMs - positionMs > 15_000 || bufferedMs >= durationMs - 1000) },
+                )
+            }
+        }
+
         // Video surface (surface is drawn behind the Compose overlay), in the picture's own shape.
         BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             val fitWidth = minOf(maxWidth, maxHeight * videoAspect)
@@ -533,7 +587,7 @@ fun WatchPlayerScreen(
 
         // Subtitles sit just above the controls while they're up.
         if (cues.isNotEmpty() && error == null) {
-            val lift by animateDpAsState(if (controls && !locked) 108.dp else 24.dp, tween(250), label = "subtitles")
+            val lift by animateDpAsState(if (controls && !locked) (if (tv) 150.dp else 108.dp) else 24.dp, tween(250), label = "subtitles")
             Text(
                 cues,
                 Modifier.align(Alignment.BottomCenter).padding(start = 40.dp, end = 40.dp, bottom = lift)
@@ -544,8 +598,7 @@ fun WatchPlayerScreen(
 
         val episodeLine = if (target.episodeTitle != null) "S${target.season}:E${target.episode} \u201C${target.episodeTitle}\u201D" else target.title
         if (error == null) {
-            PlayerControls(
-                PlayerUi(
+            val ui = PlayerUi(
                     title = episodeLine,
                     isPlaying = playWanted,
                     busy = when { stream == null -> "Finding a stream\u2026"; loading || buffering -> ""; else -> null },
@@ -557,30 +610,39 @@ fun WatchPlayerScreen(
                     audio = tracks.choices(C.TRACK_TYPE_AUDIO),
                     subtitles = tracks.choices(C.TRACK_TYPE_TEXT),
                     panel = panel,
-                    skippedBack = skippedBack, skippedForward = skippedForward,
-                ),
-                PlayerUiActions(
-                    close = onBack,
-                    toggle = { toggle() },
-                    skip = { seekBy(it) },
-                    seek = { player.seekTo(it); positionMs = it; touched++ },
-                    scrubbing = { scrubbing = it },
-                    showControls = { controls = it; touched++ },
-                    lock = { locked = it; controls = true; touched++ },
-                    zoom = { zoomed = !zoomed; touched++ },
-                    brightness = { brightness = it; activity?.setBrightness(it.coerceAtLeast(0.01f)) },
-                    next = { goNext() },
-                    panel = { panel = it; touched++ },
-                    speed = { speed = it; player.setPlaybackSpeed(it); panel = null },
-                    episode = { if (it != index) { report(); loaded = null; index = it; controls = true }; panel = null },
-                    audio = { chooseTrack(C.TRACK_TYPE_AUDIO, it) },
-                    subtitle = { id ->
-                        if (id.isEmpty()) { subtitlesOn = false; cues = ""; prefs.edit().putBoolean("subtitles", false).apply(); applySubtitleSelection() } else chooseTrack(C.TRACK_TYPE_TEXT, id)
-                    },
-                ),
-                barFocus = barFocus,
-                onBarFocus = { barFocused = it },
+                    seekingFrom = if (seekTarget != null) seekedFrom else null,
             )
+            val uiActions = PlayerUiActions(
+                close = onBack,
+                toggle = { toggle() },
+                skip = { seekBy(it) },
+                seek = { seekNow(it) },
+                dragging = { dragTarget = it },
+                frame = { frames.at(it) },
+                scrubbing = { scrubbing = it },
+                showControls = { controls = it; touched++ },
+                lock = { locked = it; controls = true; touched++ },
+                zoom = { zoomed = !zoomed; touched++ },
+                brightness = { brightness = it; activity?.setBrightness(it.coerceAtLeast(0.01f)) },
+                next = { goNext() },
+                panel = { panel = it; touched++ },
+                speed = { speed = it; player.setPlaybackSpeed(it); panel = null },
+                episode = { if (it != index) { report(); seekTarget = null; loaded = null; index = it; controls = true }; panel = null },
+                audio = { chooseTrack(C.TRACK_TYPE_AUDIO, it) },
+                subtitle = { id ->
+                    if (id.isEmpty()) { subtitlesOn = false; cues = ""; prefs.edit().putBoolean("subtitles", false).apply(); applySubtitleSelection() } else chooseTrack(C.TRACK_TYPE_TEXT, id)
+                },
+            )
+            if (tv) {
+                TvPlayerControls(
+                    ui, uiActions, zone,
+                    showTitle = target.title,
+                    episodeLine = target.episodeTitle?.let { "S${target.season}: E${target.episode} \u201C$it\u201D" },
+                    topFocus = topFocus, chipsFocus = chipsFocus, onZone = { zone = it },
+                )
+            } else {
+                PlayerControls(ui, uiActions)
+            }
         } else {
             val retryFocus = remember { FocusRequester() }
             if (tv) LaunchedEffect(Unit) { delay(200); runCatching { retryFocus.requestFocus() } }

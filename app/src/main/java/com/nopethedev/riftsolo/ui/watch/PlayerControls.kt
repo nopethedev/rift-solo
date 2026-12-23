@@ -19,6 +19,8 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -43,6 +45,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -82,12 +85,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -109,7 +112,6 @@ import com.nopethedev.riftsolo.ui.components.Spinner
 import com.nopethedev.riftsolo.ui.theme.Rift
 import com.nopethedev.riftsolo.ui.tv.LocalIsTv
 import com.nopethedev.riftsolo.ui.tv.tvClickableFocus
-import com.nopethedev.riftsolo.ui.tv.tvFocus
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -139,9 +141,8 @@ data class PlayerUi(
     val audio: List<TrackChoice> = emptyList(),
     val subtitles: List<TrackChoice> = emptyList(),
     val panel: PlayerPanel? = null,
-    /** Counts up per remote or button skip, so the arrow spins even when the skip didn't come from a tap on it. */
-    val skippedBack: Int = 0,
-    val skippedForward: Int = 0,
+    /** Set while remote or button skips are adding up: where they started. [positionMs] is where they're heading. */
+    val seekingFrom: Long? = null,
 )
 
 class PlayerUiActions(
@@ -152,6 +153,10 @@ class PlayerUiActions(
     val seek: (Long) -> Unit = {},
     /** Held while a finger is on the seek bar, so the controls don't fade away under it. */
     val scrubbing: (Boolean) -> Unit = {},
+    /** The point under the finger on the seek bar, and null when it lifts. */
+    val dragging: (Long?) -> Unit = {},
+    /** The picture at a point in the video, if it has been fetched. */
+    val frame: (Long) -> ImageBitmap? = { null },
     val showControls: (Boolean) -> Unit = {},
     val lock: (Boolean) -> Unit = {},
     val zoom: () -> Unit = {},
@@ -178,20 +183,12 @@ internal fun Long.clock(): String {
 }
 
 /**
- * Everything drawn over the video: a dimmed layer with the title, the big skip and play buttons, the seek bar and the
- * row of options, plus the double-tap skip, the screen lock and the side sheets. It holds no player, only [PlayerUi].
- *
- * [barFocus] lands on the first option (TV remote "down"); [onBarFocus] says whether the remote is in that row.
+ * Everything drawn over the video on a phone: a dimmed layer with the title, the big skip and play buttons, the seek bar
+ * and the row of options, plus the double-tap skip, the screen lock and the side sheets. It holds no player, only
+ * [PlayerUi]. The TV has its own layout, [TvPlayerControls].
  */
 @Composable
-fun PlayerControls(
-    ui: PlayerUi,
-    actions: PlayerUiActions,
-    modifier: Modifier = Modifier,
-    barFocus: FocusRequester = remember { FocusRequester() },
-    onBarFocus: (Boolean) -> Unit = {},
-) {
-    val tv = LocalIsTv.current
+fun PlayerControls(ui: PlayerUi, actions: PlayerUiActions, modifier: Modifier = Modifier) {
     val state by rememberUpdatedState(ui)
     val on by rememberUpdatedState(actions)
     var scrub by remember { mutableStateOf<Float?>(null) }
@@ -261,7 +258,7 @@ fun PlayerControls(
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = dim)))
         }
 
-        val edge = if (tv) 40.dp else 20.dp
+        val edge = 20.dp
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout)) {
             // Title and close.
             AnimatedVisibility(
@@ -269,10 +266,10 @@ fun PlayerControls(
                 enter = slideInVertically(tween(260, easing = FastOutSlowInEasing)) { -it } + fadeIn(tween(260)),
                 exit = slideOutVertically(tween(220)) { -it } + fadeOut(tween(220)),
             ) {
-                Box(Modifier.fillMaxWidth().padding(horizontal = edge - 8.dp, vertical = if (tv) 24.dp else 10.dp)) {
-                    if (!tv) PlayerIcon(Icons.Rounded.AspectRatio, if (ui.zoomed) "Fit to screen" else "Fill screen", Modifier.align(Alignment.CenterStart), if (ui.zoomed) Rift.AccentLight else Color.White) { actions.zoom() }
+                Box(Modifier.fillMaxWidth().padding(horizontal = edge - 8.dp, vertical = 10.dp)) {
+                    PlayerIcon(Icons.Rounded.AspectRatio, if (ui.zoomed) "Fit to screen" else "Fill screen", Modifier.align(Alignment.CenterStart), if (ui.zoomed) Rift.AccentLight else Color.White) { actions.zoom() }
                     Text(
-                        ui.title, Modifier.align(Alignment.Center).padding(horizontal = 56.dp), color = Color.White, fontSize = if (tv) 22.sp else 16.sp,
+                        ui.title, Modifier.align(Alignment.Center).padding(horizontal = 56.dp), color = Color.White, fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     PlayerIcon(Icons.Rounded.Close, "Close", Modifier.align(Alignment.CenterEnd), onClick = actions.close)
@@ -280,7 +277,7 @@ fun PlayerControls(
             }
 
             // Brightness, up the left side.
-            if (!tv && width >= 560.dp) {
+            if (width >= 560.dp) {
                 AnimatedVisibility(
                     show && !scrubbing, Modifier.align(Alignment.CenterStart).padding(start = edge - 8.dp),
                     enter = slideInHorizontally(tween(260)) { -it } + fadeIn(tween(260)),
@@ -296,21 +293,21 @@ fun PlayerControls(
                 enter = scaleIn(spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.8f) + fadeIn(tween(200)),
                 exit = scaleOut(tween(200), targetScale = 0.9f) + fadeOut(tween(160)),
             ) {
-                val gap = if (tv) 120.dp else (width * 0.14f).coerceIn(24.dp, 130.dp)
+                val gap = (width * 0.14f).coerceIn(24.dp, 130.dp)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap)) {
-                    SkipButton(back = true, spins = backTaps + ui.skippedBack) { backTaps++; actions.skip(-10_000) }
-                    Box(Modifier.size(if (tv) 110.dp else 88.dp), contentAlignment = Alignment.Center) {
+                    SkipButton(back = true, spins = backTaps) { backTaps++; actions.skip(-10_000) }
+                    Box(Modifier.size(88.dp), contentAlignment = Alignment.Center) {
                         if (ui.busy == null) PlayPause(ui.isPlaying, actions.toggle)
                     }
-                    SkipButton(back = false, spins = forwardTaps + ui.skippedForward) { forwardTaps++; actions.skip(10_000) }
+                    SkipButton(back = false, spins = forwardTaps) { forwardTaps++; actions.skip(10_000) }
                 }
             }
 
             // Loading shows with or without the controls.
             AnimatedVisibility(ui.busy != null, Modifier.align(Alignment.Center), enter = fadeIn(), exit = fadeOut()) {
                 Box(contentAlignment = Alignment.Center) {
-                    Spinner(Modifier.size(if (tv) 68.dp else 56.dp), Color.White, 3.dp)
-                    Text(ui.busy.orEmpty(), Modifier.offset(y = if (tv) 62.dp else 54.dp), color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp, maxLines = 1)
+                    Spinner(Modifier.size(56.dp), Color.White, 3.dp)
+                    Text(ui.busy.orEmpty(), Modifier.offset(y = 54.dp), color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp, maxLines = 1)
                 }
             }
 
@@ -320,35 +317,36 @@ fun PlayerControls(
                 enter = slideInVertically(tween(260, easing = FastOutSlowInEasing)) { it / 2 } + fadeIn(tween(260)),
                 exit = slideOutVertically(tween(220)) { it / 2 } + fadeOut(tween(220)),
             ) {
-                Column(Modifier.fillMaxWidth().padding(start = edge, end = edge, bottom = if (tv) 28.dp else if (short) 6.dp else 14.dp)) {
+                Column(Modifier.fillMaxWidth().padding(start = edge, end = edge, bottom = if (short) 6.dp else 14.dp)) {
                     val duration = ui.durationMs
                     val played = scrub ?: if (duration > 0) (ui.positionMs.toFloat() / duration).coerceIn(0f, 1f) else 0f
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         SeekBar(
                             played, if (duration > 0) (ui.bufferedMs.toFloat() / duration).coerceIn(0f, 1f) else 0f, duration,
                             Modifier.weight(1f),
-                            onScrub = { f -> if (scrub == null) actions.scrubbing(true); scrub = f },
+                            frame = scrub?.let { actions.frame((it * duration).toLong()) },
+                            onScrub = { f -> if (scrub == null) actions.scrubbing(true); scrub = f; actions.dragging((f * duration).toLong()) },
                             onRelease = { f -> actions.seek((f * duration).toLong()); scrub = null; actions.scrubbing(false) },
                         )
                         Spacer(Modifier.width(14.dp))
                         // What's left, like a countdown.
                         Text(
                             if (duration > 0) (duration - (played * duration).toLong()).clock() else "--:--",
-                            color = Color.White, fontSize = if (tv) 15.sp else 13.sp,
+                            color = Color.White, fontSize = 13.sp,
                         )
                     }
-                    AnimatedVisibility(!scrubbing, enter = fadeIn(), exit = fadeOut()) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(top = if (short) 0.dp else 6.dp).onFocusChanged { onBarFocus(it.hasFocus) },
-                            horizontalArrangement = Arrangement.SpaceEvenly,
-                        ) {
-                            val compact = width < 560.dp
-                            Option(Icons.Rounded.Speed, "Speed (${ui.speed.speedLabel()})", compact, Modifier.focusRequester(barFocus)) { actions.panel(PlayerPanel.SPEED) }
-                            if (!tv) Option(Icons.Rounded.LockOpen, "Lock", compact) { actions.lock(true) }
-                            if (ui.episodes.size > 1) Option(Icons.Rounded.VideoLibrary, "Episodes", compact) { actions.panel(PlayerPanel.EPISODES) }
-                            Option(Icons.Rounded.Subtitles, "Audio & Subtitles", compact) { actions.panel(PlayerPanel.TRACKS) }
-                            if (ui.episodes.size > 1 && ui.hasNext) Option(Icons.Rounded.SkipNext, "Next Ep.", compact) { actions.next() }
-                        }
+                    // Faded, not removed, while scrubbing: the bar must not move under the finger.
+                    val options by animateFloatAsState(if (scrubbing) 0f else 1f, tween(180), label = "options")
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = if (short) 0.dp else 6.dp).graphicsLayer { alpha = options },
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                    ) {
+                        val compact = width < 560.dp
+                        Option(Icons.Rounded.Speed, "Speed (${ui.speed.speedLabel()})", compact) { actions.panel(PlayerPanel.SPEED) }
+                        Option(Icons.Rounded.LockOpen, "Lock", compact) { actions.lock(true) }
+                        if (ui.episodes.size > 1) Option(Icons.Rounded.VideoLibrary, "Episodes", compact) { actions.panel(PlayerPanel.EPISODES) }
+                        Option(Icons.Rounded.Subtitles, "Audio & Subtitles", compact) { actions.panel(PlayerPanel.TRACKS) }
+                        if (ui.episodes.size > 1 && ui.hasNext) Option(Icons.Rounded.SkipNext, "Next Ep.", compact) { actions.next() }
                     }
                 }
             }
@@ -375,7 +373,6 @@ fun PlayerControls(
 /** The arrow spins the way it skips and a "10" flies out of it. */
 @Composable
 private fun SkipButton(back: Boolean, spins: Int, onClick: () -> Unit) {
-    val tv = LocalIsTv.current
     val turn = remember { Animatable(0f) }
     val fly = remember { Animatable(1f) }
     var seen by remember { mutableStateOf(spins) }
@@ -386,11 +383,11 @@ private fun SkipButton(back: Boolean, spins: Int, onClick: () -> Unit) {
         launch { turn.snapTo(0f); turn.animateTo(sign * 55f, tween(110)); turn.animateTo(0f, spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMediumLow)) }
         launch { fly.snapTo(0f); fly.animateTo(1f, tween(520, easing = FastOutSlowInEasing)) }
     }
-    val size = if (tv) 64.dp else 52.dp
+    val size = 52.dp
     Box(contentAlignment = Alignment.Center) {
         PressBox(if (back) "Back 10 seconds" else "Forward 10 seconds", size + 20.dp, onClick = onClick) {
             Icon(Icons.Rounded.Replay, null, Modifier.size(size).graphicsLayer { scaleX = if (back) 1f else -1f; rotationZ = turn.value }, tint = Color.White)
-            Text("10", Modifier.padding(top = 5.dp), color = Color.White, fontSize = if (tv) 16.sp else 13.sp, fontWeight = FontWeight.Bold)
+            Text("10", Modifier.padding(top = 5.dp), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         }
         if (fly.value < 1f) {
             val distance = with(LocalDensity.current) { 46.dp.toPx() }
@@ -405,14 +402,13 @@ private fun SkipButton(back: Boolean, spins: Int, onClick: () -> Unit) {
 
 @Composable
 private fun PlayPause(isPlaying: Boolean, onClick: () -> Unit) {
-    val tv = LocalIsTv.current
-    PressBox(if (isPlaying) "Pause" else "Play", if (tv) 110.dp else 88.dp, onClick = onClick) {
+    PressBox(if (isPlaying) "Pause" else "Play", 88.dp, onClick = onClick) {
         AnimatedContent(
             isPlaying,
             transitionSpec = { (scaleIn(spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium), initialScale = 0.3f) + fadeIn(tween(120))) togetherWith (scaleOut(tween(120), targetScale = 0.3f) + fadeOut(tween(100))) },
             label = "playPause",
         ) { playing ->
-            Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, Modifier.size(if (tv) 82.dp else 66.dp), tint = Color.White)
+            Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, Modifier.size(66.dp), tint = Color.White)
         }
     }
 }
@@ -426,7 +422,7 @@ private fun PressBox(label: String, size: Dp, modifier: Modifier = Modifier, onC
     val glow by animateFloatAsState(if (pressed) 0.16f else 0f, tween(150), label = "glow")
     Box(
         modifier.size(size).graphicsLayer { scaleX = scale; scaleY = scale }.clip(CircleShape).background(Color.White.copy(alpha = glow))
-            .tvFocus(CircleShape).clickable(source, indication = null, onClick = onClick).semantics { contentDescription = label },
+            .clickable(source, indication = null, onClick = onClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) { content() }
 }
@@ -443,9 +439,8 @@ private fun Option(icon: ImageVector, label: String, compact: Boolean, modifier:
     val pressed by source.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.9f else 1f, spring(dampingRatio = 0.5f), label = "option")
     val shape = RoundedCornerShape(10.dp)
-    val box = modifier.graphicsLayer { scaleX = scale; scaleY = scale }.clip(shape).tvFocus(shape)
+    val box = modifier.graphicsLayer { scaleX = scale; scaleY = scale }.clip(shape)
         .clickable(source, indication = null, onClick = onClick).padding(horizontal = 8.dp, vertical = 9.dp)
-    val size = if (LocalIsTv.current) 15.sp else 13.sp
     if (compact) {
         Column(box.widthIn(max = 78.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(icon, null, Modifier.size(22.dp), tint = Color.White)
@@ -455,14 +450,14 @@ private fun Option(icon: ImageVector, label: String, compact: Boolean, modifier:
         Row(box, verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, null, Modifier.size(20.dp), tint = Color.White)
             Spacer(Modifier.width(7.dp))
-            Text(label, color = Color.White, fontSize = size, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
     }
 }
 
 /** Thin line with a round thumb that grows while dragged, with the time it would land on floating above it. */
 @Composable
-private fun SeekBar(played: Float, buffered: Float, durationMs: Long, modifier: Modifier, onScrub: (Float) -> Unit, onRelease: (Float) -> Unit) {
+private fun SeekBar(played: Float, buffered: Float, durationMs: Long, modifier: Modifier, frame: ImageBitmap?, onScrub: (Float) -> Unit, onRelease: (Float) -> Unit) {
     var dragging by remember { mutableStateOf(false) }
     val scrub by rememberUpdatedState(onScrub)
     val release by rememberUpdatedState(onRelease)
@@ -505,17 +500,33 @@ private fun SeekBar(played: Float, buffered: Float, durationMs: Long, modifier: 
             drawRoundRect(accent, Offset(pad, top), Size(width * played, h), corner)
             drawCircle(accent, thumb.toPx(), Offset(pad + width * played, center.y))
         }
-        val bubble = 76.dp
-        val x = (11.dp + (maxWidth - 22.dp) * played - bubble / 2).coerceIn(0.dp, (maxWidth - bubble).coerceAtLeast(0.dp))
+        val card = if (frame != null) 160.dp else 76.dp
+        val x = (11.dp + (maxWidth - 22.dp) * played - card / 2).coerceIn(0.dp, (maxWidth - card).coerceAtLeast(0.dp))
         AnimatedVisibility(
-            dragging, Modifier.offset(x = x, y = (-36).dp),
+            // Grows upwards out of the bar, past the bar's own height.
+            dragging, Modifier.align(Alignment.BottomStart).wrapContentHeight(Alignment.Bottom, unbounded = true).offset(x = x, y = (-30).dp),
             enter = scaleIn(spring(dampingRatio = 0.6f), initialScale = 0.6f) + fadeIn(), exit = scaleOut(targetScale = 0.6f) + fadeOut(),
         ) {
-            Text(
-                (played * durationMs).toLong().clock(), Modifier.width(bubble).clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha = 0.8f)).padding(vertical = 5.dp),
-                color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
-            )
+            SeekCard((played * durationMs).toLong().clock(), frame, card)
         }
+    }
+}
+
+/** The floating label over the seek bar: the picture there, when it's in, and the time. */
+@Composable
+internal fun SeekCard(label: String, frame: ImageBitmap?, width: Dp) {
+    Column(Modifier.width(width), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (frame != null) {
+            Image(
+                frame, null, Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).border(2.dp, Color.White, RoundedCornerShape(8.dp)),
+                contentScale = ContentScale.Crop,
+            )
+            Spacer(Modifier.height(5.dp))
+        }
+        Text(
+            label, Modifier.clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha = 0.8f)).padding(horizontal = 12.dp, vertical = 4.dp),
+            color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 1,
+        )
     }
 }
 
@@ -589,7 +600,7 @@ private fun DoubleTapRipple(side: Int, seconds: Int, tick: Int) {
 
 /** Episodes, audio and subtitles, or speed: a sheet from the right. Tapping beside it closes it. */
 @Composable
-private fun PlayerSheet(ui: PlayerUi, actions: PlayerUiActions) {
+internal fun PlayerSheet(ui: PlayerUi, actions: PlayerUiActions) {
     var last by remember { mutableStateOf(PlayerPanel.SPEED) }
     ui.panel?.let { last = it }
     AnimatedVisibility(ui.panel != null, enter = fadeIn(tween(220)), exit = fadeOut(tween(220))) {
