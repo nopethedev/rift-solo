@@ -83,27 +83,27 @@ fun ProfileView(app: DesktopState) {
         item {
             Group("Account") {
                 if (!account.signedIn) {
-                    Text("Sign up to keep your library, playlists and taste in sync with your phone.", color = Rift.Muted)
+                    Text("Sync your library with your phone: through a Rift account, or through your own Rift server.", color = Rift.Muted)
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button({ app.openAuth(true) }, colors = ButtonDefaults.buttonColors(containerColor = Rift.Accent)) { Text("Sign up") }
                         OutlinedButton({ app.openAuth(false) }) { Text("Sign in") }
                     }
                 } else {
-                    Text(account.email.orEmpty(), fontWeight = FontWeight.SemiBold)
+                    Text(if (account.ownServer) listOfNotNull(account.email, account.profileName).joinToString(" · ") + " · your Rift" else account.email.orEmpty(), fontWeight = FontWeight.SemiBold)
                     Text(when {
                         sync is SyncManager.State.Syncing -> "Syncing…"
                         account.lastError != null -> account.lastError!!
-                        account.lastSyncAt > 0 -> "Synced ${java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(account.lastSyncAt))} · ${account.serverUrl.removePrefix("https://")}"
+                        account.lastSyncAt > 0 -> "Synced ${java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(account.lastSyncAt))} · ${account.serverUrl.substringAfter("://")}"
                         else -> "Not synced yet"
                     }, color = if (account.lastError != null) Rift.Danger else Rift.Muted)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         TextButton({ scope.launch { app.sync.sync() } }) { Text("Sync now") }
                         TextButton({ scope.launch { app.sync.signOut() } }) { Text("Sign out") }
-                        TextButton({ scope.launch { runCatching { app.sync.deleteAccount() } } }) { Text("Delete account", color = Rift.Danger) }
+                        if (!account.ownServer) TextButton({ scope.launch { runCatching { app.sync.deleteAccount() } } }) { Text("Delete account", color = Rift.Danger) }
                     }
                 }
-                Toggle("Share cache anonymously", "Search results and song links are shared with other Rift Solo users (no account or history attached), so busy Lavalink nodes are asked less.", account.shareCache) { app.sync.setShareCache(it) }
+                if (!account.ownServer) Toggle("Share cache anonymously", "Search results and song links are shared with other Rift Solo users (no account or history attached), so busy Lavalink nodes are asked less.", account.shareCache) { app.sync.setShareCache(it) }
             }
         }
         item {

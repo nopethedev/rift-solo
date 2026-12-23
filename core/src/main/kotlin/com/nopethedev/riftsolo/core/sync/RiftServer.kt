@@ -25,17 +25,25 @@ class ServerException(message: String, val status: Int = 0, val body: JsonObject
 @Serializable
 data class ServerUser(val id: String, val email: String, val name: String = "", val createdAt: Long = 0)
 
-/** REST client for rift-server (github.com/nopethedev/rift-server). */
+/** A profile on a self-hosted Rift. */
+@Serializable
+data class ServerProfile(val id: String, val name: String, val avatar: String = "", val isKids: Boolean = false, val hasPin: Boolean = false)
+
+/**
+ * REST client for the two servers Rift Solo can sync with: rift-server (github.com/nopethedev/rift-server, accounts and
+ * the shared cache) and a self-hosted Rift (github.com/nopethedev/rift), which speaks the same account and sync calls
+ * and adds profiles, Watch and playback from its library.
+ */
 class RiftServer(
     private val baseUrl: () -> String,
     private val http: OkHttpClient = OkHttpClient.Builder().connectTimeout(6, TimeUnit.SECONDS).callTimeout(20, TimeUnit.SECONDS).build(),
 ) {
     /** The cache gets a short leash: a slow server must never make the app slower than going to the node itself. */
-    private val quick = http.newBuilder().connectTimeout(1500, TimeUnit.MILLISECONDS).callTimeout(2500, TimeUnit.MILLISECONDS).build()
-    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    internal val quick = http.newBuilder().connectTimeout(1500, TimeUnit.MILLISECONDS).callTimeout(2500, TimeUnit.MILLISECONDS).build()
+    internal val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val mediaJson = "application/json".toMediaType()
 
-    private suspend fun call(method: String, path: String, body: JsonElement? = null, token: String? = null, client: OkHttpClient = http): JsonObject = withContext(Dispatchers.IO) {
+    internal suspend fun call(method: String, path: String, body: JsonElement? = null, token: String? = null, client: OkHttpClient = http): JsonObject = withContext(Dispatchers.IO) {
         val base = baseUrl().trim().trimEnd('/').toHttpUrlOrNull() ?: throw ServerException("Set a server address first")
         val url = base.newBuilder().addPathSegments(path.substringBefore('?').trimStart('/')).apply {
             path.substringAfter('?', "").split('&').filter { it.isNotEmpty() }.forEach { kv ->
@@ -56,11 +64,29 @@ class RiftServer(
         }
     }
 
-    private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
+    internal fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
 
-    data class Session(val token: String, val user: ServerUser)
+    /** [kind] is "rift" for a self-hosted Rift, which also lists its [profiles]; [profileId] is set when there's no choice to make. */
+    data class Session(val token: String, val user: ServerUser, val kind: String = "cloud", val profiles: List<ServerProfile> = emptyList(), val profileId: String? = null)
 
-    private fun session(o: JsonObject) = Session(o["token"]!!.jsonPrimitive.content, json.decodeFromJsonElement(ServerUser.serializer(), o["user"]!!))
+    private fun session(o: JsonObject) = Session(
+        o["token"]!!.jsonPrimitive.content, json.decodeFromJsonElement(ServerUser.serializer(), o["user"]!!),
+        kind = (o["kind"] as? JsonPrimitive)?.content ?: "cloud",
+        profiles = o["profiles"]?.let { json.decodeFromJsonElement(kotlinx.serialization.builtins.ListSerializer(ServerProfile.serializer()), it) }.orEmpty(),
+        profileId = (o["profileId"] as? JsonPrimitive)?.takeIf { it.isString }?.content,
+    )
+
+    /** Self-hosted Rift: which profile this app is. */
+    suspend fun selectProfile(token: String, profileId: String, pin: String?) {
+        call("PUT", "v1/profile", buildJsonObject { put("profileId", profileId); if (!pin.isNullOrEmpty()) put("pin", pin) }, token)
+    }
+
+    /** Self-hosted Rift: the account's profiles. */
+    suspend fun profiles(token: String): List<ServerProfile> =
+        call("GET", "v1/me", token = token)["profiles"]?.let { json.decodeFromJsonElement(kotlinx.serialization.builtins.ListSerializer(ServerProfile.serializer()), it) }.orEmpty()
+
+    /** A server-relative path (playback links) as a full address. */
+    fun absolute(path: String) = baseUrl().trim().trimEnd('/') + path
 
     suspend fun signUp(email: String, password: String, name: String, device: String) =
         session(call("POST", "v1/auth/signup", buildJsonObject { put("email", email); put("password", password); put("name", name); put("device", device) }))
@@ -111,5 +137,19 @@ class RiftServer(
     companion object {
         /** The server new installs talk to (Rift Solo's own, on Void Hosting). Users can sign in to another one instead. */
         const val DEFAULT_URL = "https://rift.voidhosting.vip"
+
+        /**
+         * A typed server address as a full one. Without a scheme it's https, except for addresses on the home network
+         * (192.168.x.x, 10.x, localhost, *.local, a bare machine name), where a self-hosted Rift usually has no certificate.
+         */
+        fun normalizeUrl(input: String): String {
+            val t = input.trim().trimEnd('/')
+            if (t.startsWith("http://") || t.startsWith("https://")) return t
+            val authority = t.substringBefore('/')
+            val host = if (authority.startsWith("[")) authority.substringBefore(']') + "]" else authority.substringBefore(':')
+            val lan = host == "localhost" || host == "[::1]" || (host.isNotEmpty() && '.' !in host && !host.startsWith("[")) || host.endsWith(".local") || host.endsWith(".lan") ||
+                Regex("""(10|127)(\.\d{1,3}){3}|192\.168(\.\d{1,3}){2}|172\.(1[6-9]|2\d|3[01])(\.\d{1,3}){2}|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])(\.\d{1,3}){2}""").matches(host)
+            return (if (lan) "http://" else "https://") + t
+        }
     }
 }

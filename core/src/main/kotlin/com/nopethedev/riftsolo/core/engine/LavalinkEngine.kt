@@ -202,7 +202,8 @@ class LavalinkEngine(
         const val COOL_DOWN_MS = 45_000L
         val PLAYABLE_SOURCES = setOf("youtube", "soundcloud", "bandcamp", "vimeo", "http", "twitch")
         /** LavaSrc catalogue sources: metadata only, played through a YouTube match. */
-        val MIRRORED_SOURCES = setOf("spotify", "applemusic", "deezer", "tidal", "yandexmusic", "amazonmusic")
+        /** Sources with no audio of their own, played by finding the song by name. "rift": added on a self-hosted Rift. */
+        val MIRRORED_SOURCES = setOf("spotify", "applemusic", "deezer", "tidal", "yandexmusic", "amazonmusic", "rift")
 
         /** Same rules as Rift's shared/lavalink-search.ts: comma/space separated prefixes, max 6, default scsearch. */
         /** Source manager -> search prefixes used by "auto": song-focused sources whose audio the phone can fetch. */

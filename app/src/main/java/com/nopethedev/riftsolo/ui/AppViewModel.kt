@@ -6,6 +6,11 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.nopethedev.riftsolo.RiftSoloApp
+import com.nopethedev.riftsolo.core.sync.RiftServer
+import com.nopethedev.riftsolo.core.sync.RiftTitle
+import com.nopethedev.riftsolo.core.sync.RiftVideo
+import com.nopethedev.riftsolo.core.sync.ServerProfile
+import com.nopethedev.riftsolo.core.vidrift.SubtitleTrack
 import com.nopethedev.riftsolo.core.EngineChoice
 import com.nopethedev.riftsolo.core.GENRES
 import com.nopethedev.riftsolo.core.Track
@@ -131,19 +136,37 @@ class AppViewModel(private val app: RiftSoloApp) : ViewModel() {
     // ---------------- account & sync ----------------
     val account = app.accounts.account
     val syncState = app.sync.state
+    /** Your own Rift's profiles, while one still has to be picked. */
+    val serverProfiles = app.sync.profiles
+    private val _profilePick = MutableStateFlow(AuthUi())
+    val profilePick = _profilePick.asStateFlow()
+    fun chooseProfile(p: ServerProfile, pin: String?) {
+        if (_profilePick.value.busy) return
+        _profilePick.value = AuthUi(busy = true)
+        viewModelScope.launch {
+            try {
+                app.sync.chooseProfile(p, pin)
+                _profilePick.value = AuthUi()
+                refreshRift()
+                loadHome(refresh = true)
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { _profilePick.value = AuthUi(error = e.message ?: "Couldn't reach the server") }
+        }
+    }
     private val _auth = MutableStateFlow(AuthUi())
     val auth = _auth.asStateFlow()
     fun openAuth(signUp: Boolean) { _auth.value = AuthUi(open = true, signUp = signUp) }
     fun closeAuth() { if (!_auth.value.busy) _auth.value = AuthUi() }
     fun switchAuth() = _auth.update { it.copy(signUp = !it.signUp, error = null) }
-    fun submitAuth(server: String, email: String, password: String, name: String) {
+    fun submitAuth(server: String, email: String, password: String, name: String, own: Boolean = false) {
         if (_auth.value.busy) return
         _auth.update { it.copy(busy = true, error = null) }
         viewModelScope.launch {
             try {
                 app.sync.setServer(normalizeServer(server))
-                if (_auth.value.signUp) app.sync.signUp(email, password, name.ifBlank { settings.value?.name.orEmpty() }) else app.sync.signIn(email, password)
+                if (_auth.value.signUp && !own) app.sync.signUp(email, password, name.ifBlank { settings.value?.name.orEmpty() }) else app.sync.signIn(email, password)
                 _auth.value = AuthUi()
+                _profilePick.value = AuthUi()
+                refreshRift()
                 loadHome(refresh = true)
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 _auth.update { it.copy(busy = false, error = e.message ?: "Couldn't reach the server") }
@@ -151,7 +174,7 @@ class AppViewModel(private val app: RiftSoloApp) : ViewModel() {
         }
     }
     fun syncNow() = viewModelScope.launch { app.sync.sync() }
-    fun signOut() = viewModelScope.launch { app.sync.signOut() }
+    fun signOut() = viewModelScope.launch { app.sync.signOut(); _profilePick.value = AuthUi(); serverVideos.clear(); refreshRift() }
     fun deleteAccount() = viewModelScope.launch { runCatching { app.sync.deleteAccount() } }
     fun setShareCache(on: Boolean) = app.sync.setShareCache(on)
 
@@ -382,7 +405,27 @@ class AppViewModel(private val app: RiftSoloApp) : ViewModel() {
     private var watchSeasonJob: Job? = null
     private var watchDetailCard: MediaCard? = null
 
+    /** Your own Rift's Watch rows; cleared when not signed in to one. */
+    fun refreshRift() = viewModelScope.launch {
+        if (!app.media.on) { _watch.update { it.copy(rift = null) }; return@launch }
+        val feed = try { app.media.feed() } catch (e: CancellationException) { throw e } catch (e: Exception) { return@launch }
+        _watch.update { it.copy(rift = feed) }
+    }
+
+    fun setListed(t: RiftTitle, listed: Boolean) = viewModelScope.launch {
+        _watch.update { s -> s.copy(rift = s.rift?.let { r -> r.copy(myList = r.myList.filterNot { it.tmdbId == t.tmdbId && it.kind == t.kind }.let { if (listed) listOf(t) + it else it }) }) }
+        runCatching { app.media.setListed(t, listed) }
+        refreshRift()
+    }
+
+    fun removeContinue(t: RiftTitle) = viewModelScope.launch {
+        _watch.update { s -> s.copy(rift = s.rift?.let { r -> r.copy(continueWatching = r.continueWatching.filterNot { it.tmdbId == t.tmdbId && it.kind == t.kind }) }) }
+        runCatching { app.media.remove(t.tmdbId, t.kind) }
+        refreshRift()
+    }
+
     fun loadWatchHome(force: Boolean = false) {
+        refreshRift()
         val cur = _watch.value
         if (!force && (cur.homeLoading || cur.home.isNotEmpty())) return
         watchHomeJob?.cancel()
@@ -432,7 +475,8 @@ class AppViewModel(private val app: RiftSoloApp) : ViewModel() {
         watchDetailJob = viewModelScope.launch {
             try {
                 val d = app.vidrift.detail(card.kind, card.id)
-                val firstSeason = d.seasons.firstOrNull()?.number ?: 1
+                val resume = _watch.value.resumeFor(card.kind, card.id)?.season
+                val firstSeason = d.seasons.firstOrNull { it.number == resume }?.number ?: d.seasons.firstOrNull()?.number ?: 1
                 _watch.update { it.copy(detail = d, detailLoading = false, detailError = null, season = firstSeason) }
                 if (card.kind == MediaKind.TV) loadWatchSeason(card.id, firstSeason)
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
@@ -478,11 +522,38 @@ class AppViewModel(private val app: RiftSoloApp) : ViewModel() {
         loadWatchSeason(d.card.id, season)
     }
 
-    suspend fun resolveWatchStreams(target: WatchTarget): List<PlayableStream> =
-        app.vidrift.resolveStreams(target.kind, target.tmdbId, target.season, target.episode)
+    /** The library's file on your own Rift, per title, from the last [resolveWatchStreams]. */
+    private val serverVideos = java.util.concurrent.ConcurrentHashMap<WatchTarget, RiftVideo>()
 
-    suspend fun resolveWatchFallbackStreams(target: WatchTarget): List<PlayableStream> =
-        app.vidrift.resolveFallbackStreams(target.kind, target.tmdbId, target.season, target.episode)
+    /** Your server's copy first when it has the title; VidRift otherwise (and as the fallback if that copy won't play). */
+    suspend fun resolveWatchStreams(target: WatchTarget): List<PlayableStream> {
+        val own = app.media.video(target.kind.api, target.tmdbId, target.season, target.episode)
+        if (own == null) { serverVideos.remove(target); return app.vidrift.resolveStreams(target.kind, target.tmdbId, target.season, target.episode) }
+        serverVideos[target] = own
+        return listOf(PlayableStream(url = own.url, kind = "file", source = "rift", subtitles = own.subtitles.map { SubtitleTrack(it.language, it.label, it.url) }))
+    }
+
+    suspend fun resolveWatchFallbackStreams(target: WatchTarget): List<PlayableStream> {
+        val primary = if (serverVideos.containsKey(target)) runCatching { app.vidrift.resolveStreams(target.kind, target.tmdbId, target.season, target.episode) }.getOrDefault(emptyList()) else emptyList()
+        return primary + runCatching { app.vidrift.resolveFallbackStreams(target.kind, target.tmdbId, target.season, target.episode) }.getOrElse { if (primary.isEmpty()) throw it else emptyList() }
+    }
+
+    /** Where to continue this movie or episode, in milliseconds. */
+    fun watchResumeMs(target: WatchTarget): Long {
+        val row = _watch.value.resumeFor(target.kind, target.tmdbId)?.takeIf { target.kind == MediaKind.MOVIE || (it.season == target.season && it.episode == target.episode) }
+        val sec = serverVideos[target]?.resumeSec?.takeIf { it > 0 } ?: row?.positionSec ?: 0.0
+        return (sec * 1000).toLong()
+    }
+
+    /** Keeps your own Rift's Continue Watching up to date. */
+    fun watchProgress(target: WatchTarget, positionMs: Long, durationMs: Long) {
+        if (!app.media.on) return
+        serverVideos[target]?.let { serverVideos[target] = it.copy(resumeSec = positionMs / 1000.0) }
+        app.scope.launch {
+            runCatching { app.media.progress(RiftTitle(target.tmdbId, target.kind.api, target.title, posterUrl = target.posterUrl, season = target.season, episode = target.episode, positionSec = positionMs / 1000.0, durationSec = durationMs / 1000.0), target.episodeTitle) }
+            refreshRift()
+        }
+    }
 
     fun resetWatchDetail() {
         watchDetailJob?.cancel()
@@ -531,7 +602,7 @@ class AppViewModel(private val app: RiftSoloApp) : ViewModel() {
         const val AUTO_SYNC_DELAY_MS = 20_000L
         fun cleanArtist(a: String) = a.replace(Regex("\\s*-\\s*Topic$", RegexOption.IGNORE_CASE), "").trim()
         /** "rift.example.com" → "https://rift.example.com". */
-        fun normalizeServer(s: String): String { val t = s.trim().trimEnd('/'); return if (t.startsWith("http://") || t.startsWith("https://")) t else "https://$t" }
+        fun normalizeServer(s: String): String = RiftServer.normalizeUrl(s)
         private val HOME_ROWS = ListSerializer(HomeRow.serializer())
 
         val Factory: ViewModelProvider.Factory = viewModelFactory {

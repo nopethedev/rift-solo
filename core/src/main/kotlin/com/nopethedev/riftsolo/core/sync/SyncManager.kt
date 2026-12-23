@@ -31,19 +31,34 @@ class SyncManager(
     private val lock = Mutex()
     val account get() = accounts.account
 
+    private val _profiles = MutableStateFlow<List<ServerProfile>>(emptyList())
+    /** Profiles to choose from after signing in to your own Rift; empty when there's nothing to ask. */
+    val profiles: StateFlow<List<ServerProfile>> = _profiles.asStateFlow()
+
     suspend fun signUp(email: String, password: String, name: String) = enter { server.signUp(email.trim(), password, name.trim(), device) }
     suspend fun signIn(email: String, password: String) = enter { server.signIn(email.trim(), password, device) }
 
     private suspend fun enter(block: suspend () -> RiftServer.Session) {
         val s = block()
-        accounts.update { it.copy(token = s.token, email = s.user.email, name = s.user.name, libraryVersion = 0, lastError = null) }
+        val profile = s.profiles.firstOrNull { it.id == s.profileId }
+        accounts.update { it.copy(token = s.token, email = s.user.email, name = s.user.name, libraryVersion = 0, lastError = null, kind = s.kind, profileId = profile?.id, profileName = profile?.name, isKids = profile?.isKids == true) }
+        if (s.kind == "rift" && profile == null) _profiles.value = s.profiles else sync()
+    }
+
+    /** Your own Rift: picks the profile to sync with (and its PIN, if it has one), then syncs. */
+    suspend fun chooseProfile(profile: ServerProfile, pin: String? = null) {
+        val token = accounts.account.value.token ?: return
+        server.selectProfile(token, profile.id, pin)
+        _profiles.value = emptyList()
+        accounts.update { it.copy(profileId = profile.id, profileName = profile.name, isKids = profile.isKids, libraryVersion = 0) }
         sync()
     }
 
     suspend fun signOut() {
         val token = accounts.account.value.token
         if (token != null) runCatching { server.signOut(token) }
-        accounts.update { it.copy(token = null, email = null, name = null, libraryVersion = 0, lastSyncAt = 0, lastError = null) }
+        _profiles.value = emptyList()
+        accounts.update { it.signedOut().copy(lastError = null) }
         _state.value = State.Idle
     }
 
@@ -51,17 +66,21 @@ class SyncManager(
     suspend fun deleteAccount() {
         val token = accounts.account.value.token ?: return
         server.deleteAccount(token)
-        accounts.update { it.copy(token = null, email = null, name = null, libraryVersion = 0, lastSyncAt = 0) }
+        accounts.update { it.signedOut() }
         _state.value = State.Idle
     }
 
-    fun setServer(url: String) = accounts.update { if (it.serverUrl == url.trim()) it else it.copy(serverUrl = url.trim(), token = null, email = null, name = null, libraryVersion = 0) }
+    fun setServer(url: String) = accounts.update { if (it.serverUrl == url.trim()) it else it.signedOut().copy(serverUrl = url.trim(), kind = "cloud") }
     fun setShareCache(on: Boolean) = accounts.update { it.copy(shareCache = on) }
 
     /** One round of sync. Returns false (and records why) when it couldn't. Safe to call any time; calls don't overlap. */
     suspend fun sync(): Boolean = lock.withLock {
         val acc = accounts.account.value
         val token = acc.token ?: return@withLock false
+        if (!acc.ready) { // your own Rift, profile not chosen yet: (re)ask
+            if (_profiles.value.isEmpty()) runCatching { _profiles.value = server.profiles(token) }
+            return@withLock false
+        }
         _state.value = State.Syncing
         try {
             repeat(4) {
@@ -75,7 +94,8 @@ class SyncManager(
             }
             throw ServerException("The library kept changing on another device; try again")
         } catch (e: CancellationException) { throw e } catch (e: ServerException) {
-            if (e.status == 401 || e.status == 403) accounts.update { it.copy(token = null, lastError = e.message) }
+            if (e.status == 428) accounts.update { it.signedOut().copy(lastError = "That profile no longer exists. Sign in again.") }
+            else if (e.status == 401 || e.status == 403) accounts.update { it.copy(token = null, lastError = e.message) }
             else accounts.update { it.copy(lastError = e.message) }
             _state.value = State.Failed(e.message ?: "Sync failed")
             false
@@ -88,4 +108,7 @@ class SyncManager(
         _state.value = State.Done(now)
         return true
     }
+
+    /** [Account.kind] stays: it describes the server address, which is still there. */
+    private fun Account.signedOut() = copy(token = null, email = null, name = null, libraryVersion = 0, lastSyncAt = 0, profileId = null, profileName = null, isKids = false)
 }

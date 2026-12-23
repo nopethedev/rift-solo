@@ -23,8 +23,17 @@ data class Account(
      * the user can turn it off any time (Profile → Account). Nothing in it is tied to an account.
      */
     val shareCache: Boolean = true,
+    /** "cloud" (rift-server) or "rift" (your own self-hosted Rift). */
+    val kind: String = "cloud",
+    /** Self-hosted Rift: the profile this app syncs with. */
+    val profileId: String? = null,
+    val profileName: String? = null,
+    val isKids: Boolean = false,
 ) {
     val signedIn get() = token != null
+    val ownServer get() = signedIn && kind == "rift"
+    /** Signed in and, on your own Rift, a profile chosen: ready to sync. */
+    val ready get() = signedIn && (kind != "rift" || profileId != null)
     val hasServer get() = serverUrl.isNotBlank()
 }
 

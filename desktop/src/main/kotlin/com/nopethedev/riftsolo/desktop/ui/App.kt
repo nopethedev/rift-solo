@@ -1,5 +1,9 @@
 package com.nopethedev.riftsolo.desktop.ui
 
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import com.nopethedev.riftsolo.core.sync.ServerProfile
+import com.nopethedev.riftsolo.core.sync.RiftServer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -175,6 +179,7 @@ fun App(app: DesktopState) {
         }
         if (importing) ImportDialog(app) { importing = false }
         if (auth.open) AuthDialog(app)
+        ProfilePickerDialog(app)
         if (!settings.onboarded) WelcomeDialog(app)
     }
 }
@@ -514,32 +519,76 @@ private fun ImportDialog(app: DesktopState, onDismiss: () -> Unit) {
         dismissButton = { TextButton(onDismiss, enabled = !busy) { Text("Cancel") } })
 }
 
+/** Sign in to a Rift account (music sync) or to your own self-hosted Rift (sync and playback from its library). */
 @Composable
 fun AuthDialog(app: DesktopState) {
     val a by app.auth.collectAsState()
     val account by app.accounts.account.collectAsState()
-    var server by remember { mutableStateOf(account.serverUrl) }
+    var own by remember { mutableStateOf(account.kind == "rift") }
+    var accountServer by remember { mutableStateOf(if (account.kind == "rift") RiftServer.DEFAULT_URL else account.serverUrl) }
+    var homeServer by remember { mutableStateOf(if (account.kind == "rift") account.serverUrl else "") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
+    val creating = a.signUp && !own
+    val server = if (own) homeServer else accountServer
     AlertDialog({ if (!a.busy) app.auth.value = com.nopethedev.riftsolo.desktop.AuthState() }, containerColor = Rift.Surface,
-        title = { Text(if (a.signUp) "Create your account" else "Sign in") },
+        title = { Text(if (creating) "Create your account" else "Sign in") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.width(360.dp)) {
-                OutlinedTextField(server, { server = it }, label = { Text("Server") }, placeholder = { Text("https://rift.example.com") }, singleLine = true)
-                if (a.signUp) OutlinedTextField(name, { name = it }, label = { Text("Name (optional)") }, singleLine = true)
-                OutlinedTextField(email, { email = it }, label = { Text("Email") }, singleLine = true)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(false to "Rift account", true to "My own Rift").forEach { (mine, label) ->
+                        if (own == mine) Button({}, colors = ButtonDefaults.buttonColors(containerColor = Rift.Accent)) { Text(label) }
+                        else OutlinedButton({ if (!a.busy) { own = mine; app.auth.value = a.copy(error = null) } }) { Text(label) }
+                    }
+                }
+                Text(if (own) "Syncs with the Rift you host and plays songs from its library. Use your Rift username and password." else "Syncs your music library between your devices.", color = Rift.Muted)
+                OutlinedTextField(server, { if (own) homeServer = it else accountServer = it }, label = { Text("Server") }, placeholder = { Text(if (own) "192.168.1.10:3000 or rift.example.com" else "https://rift.example.com") }, singleLine = true)
+                if (creating) OutlinedTextField(name, { name = it }, label = { Text("Name (optional)") }, singleLine = true)
+                OutlinedTextField(email, { email = it }, label = { Text(if (own) "Username" else "Email") }, singleLine = true)
                 OutlinedTextField(password, { password = it }, label = { Text("Password") }, singleLine = true, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
                 a.error?.let { Text(it, color = Rift.Danger) }
-                TextButton({ app.auth.value = a.copy(signUp = !a.signUp, error = null) }, enabled = !a.busy) { Text(if (a.signUp) "Have an account? Sign in" else "New here? Sign up", color = Rift.AccentLight) }
+                if (!own) TextButton({ app.auth.value = a.copy(signUp = !a.signUp, error = null) }, enabled = !a.busy) { Text(if (a.signUp) "Have an account? Sign in" else "New here? Sign up", color = Rift.AccentLight) }
             }
         },
         confirmButton = {
-            Button({ app.submitAuth(server, email, password, name) }, enabled = !a.busy && server.isNotBlank() && email.isNotBlank() && password.isNotBlank(), colors = ButtonDefaults.buttonColors(containerColor = Rift.Accent)) {
-                if (a.busy) CircularProgressIndicator(Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp) else Text(if (a.signUp) "Sign up" else "Sign in")
+            Button({ app.submitAuth(server, email, password, name, own) }, enabled = !a.busy && server.isNotBlank() && email.isNotBlank() && password.isNotBlank(), colors = ButtonDefaults.buttonColors(containerColor = Rift.Accent)) {
+                if (a.busy) CircularProgressIndicator(Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp) else Text(if (creating) "Sign up" else "Sign in")
             }
         },
         dismissButton = { TextButton({ app.auth.value = com.nopethedev.riftsolo.desktop.AuthState() }, enabled = !a.busy) { Text("Cancel") } })
+}
+
+/** Your own Rift: which of its profiles this computer is. */
+@Composable
+fun ProfilePickerDialog(app: DesktopState) {
+    val profiles by app.sync.profiles.collectAsState()
+    val account by app.accounts.account.collectAsState()
+    val state by app.profilePick.collectAsState()
+    val scope = rememberCoroutineScope()
+    var locked by remember { mutableStateOf<ServerProfile?>(null) }
+    var pin by remember { mutableStateOf("") }
+    if (!account.signedIn || profiles.isEmpty()) return
+    AlertDialog({}, containerColor = Rift.Surface,
+        title = { Text("Who's using this computer?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.width(320.dp)) {
+                Text("This computer's songs are added to the profile you pick.", color = Rift.Muted)
+                profiles.forEach { p ->
+                    OutlinedButton({ if (p.hasPin) { locked = p; pin = "" } else { locked = null; app.chooseProfile(p, null) } }, enabled = !state.busy, modifier = Modifier.fillMaxWidth()) {
+                        Text(p.name + (if (p.isKids) " · Kids" else "") + (if (p.hasPin) " · PIN" else ""))
+                    }
+                }
+                locked?.let { p ->
+                    OutlinedTextField(pin, { v -> pin = v.filter(Char::isDigit).take(8) }, label = { Text("PIN for ${p.name}") }, singleLine = true, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+                    Button({ app.chooseProfile(p, pin) }, enabled = !state.busy && pin.length >= 4, colors = ButtonDefaults.buttonColors(containerColor = Rift.Accent)) { Text("Continue") }
+                }
+                if (state.busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                state.error?.let { Text(it, color = Rift.Danger) }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton({ scope.launch { app.sync.signOut(); app.profilePick.value = com.nopethedev.riftsolo.desktop.AuthState() } }, enabled = !state.busy) { Text("Sign out") } })
 }
 
 /** First run on this computer: a name and the "allow all songs" consent, then straight in. */

@@ -120,6 +120,9 @@ fun WatchPlayerScreen(
     episodes: List<EpisodeInfo> = emptyList(),
     resolve: suspend (WatchTarget) -> List<PlayableStream>,
     resolveFallback: suspend (WatchTarget) -> List<PlayableStream> = { emptyList() },
+    /** Where to start, asked once the streams are found. */
+    resumeAt: (WatchTarget) -> Long = { 0 },
+    onProgress: (WatchTarget, positionMs: Long, durationMs: Long) -> Unit = { _, _, _ -> },
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -158,6 +161,16 @@ fun WatchPlayerScreen(
     var waitingForFallback by remember { mutableStateOf(false) }
     var failures by remember { mutableStateOf<List<StreamFailure>>(emptyList()) }
     val rootFocus = remember { FocusRequester() }
+    var startMs by remember { mutableLongStateOf(0L) }
+    /** The movie or episode the player actually has loaded, so a position is never saved against the wrong one. */
+    var loaded by remember { mutableStateOf<WatchTarget?>(null) }
+
+    fun report() {
+        val t = loaded ?: return
+        val pos = player.currentPosition
+        val dur = player.duration
+        if (dur > 0 && pos >= 5_000) onProgress(t, pos, dur)
+    }
 
     fun subtitlesAvailable() = textTracks > 0 || !stream?.subtitles.isNullOrEmpty()
 
@@ -181,11 +194,11 @@ fun WatchPlayerScreen(
     }
 
     fun goNext() {
-        if (index < targets.lastIndex) { index += 1; controls = true } else player.seekTo(0)
+        if (index < targets.lastIndex) { report(); loaded = null; index += 1; controls = true } else player.seekTo(0)
     }
 
     fun goPrev() {
-        if (index > 0) { index -= 1; controls = true } else player.seekTo(0)
+        if (index > 0) { report(); loaded = null; index -= 1; controls = true } else player.seekTo(0)
     }
 
     fun nextIndexAfterFailure(): Int? {
@@ -231,7 +244,10 @@ fun WatchPlayerScreen(
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
-            override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing; buffering = false }
+            override fun onIsPlayingChanged(playing: Boolean) {
+                isPlaying = playing; buffering = false
+                if (!playing && player.playbackState != Player.STATE_BUFFERING) report() // paused or finished
+            }
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING
                 if (state == Player.STATE_READY) { loading = false; durationMs = player.duration.coerceAtLeast(0); applySubtitleSelection() }
@@ -244,6 +260,7 @@ fun WatchPlayerScreen(
                 if (subtitlesOn) applySubtitleSelection()
             }
             override fun onPlayerError(e: PlaybackException) {
+                if (player.currentPosition > 0) startMs = player.currentPosition // the next stream carries on from here
                 val failed = streamFailure(e, stream)
                 failures = failures + failed
                 Log.w(WATCH_TAG, "Stream failed: " + failed.describe().replace("\n", " · "))
@@ -259,7 +276,7 @@ fun WatchPlayerScreen(
         onDispose { player.removeListener(listener) }
     }
 
-    DisposableEffect(player) { onDispose { player.release() } }
+    DisposableEffect(player) { onDispose { report(); player.release() } } // the position is saved on the way out
 
     LaunchedEffect(target, retry) {
         loading = true
@@ -272,11 +289,14 @@ fun WatchPlayerScreen(
         waitingForFallback = false
         failures = emptyList()
         textTracks = 0
+        loaded = null
+        startMs = 0
         runCatching { player.stop() }
         try {
             val primary = withContext(Dispatchers.IO) { resolve(target) }.filter { it.url.isNotBlank() }.distinctBy { it.url }
             if (primary.isEmpty()) throw IllegalStateException("No playable stream was found for this title.")
             candidates = primary
+            startMs = resumeAt(target)
             playIndex = 0
             // Resolve the mirror and PrimeSrc hosts in the background while the first stream plays.
             val extra = withContext(Dispatchers.IO) { runCatching { resolveFallback(target) }.getOrNull().orEmpty() }
@@ -335,11 +355,12 @@ fun WatchPlayerScreen(
                 .setConnectTimeoutMs(15_000)
                 .setReadTimeoutMs(20_000)
             val source = DefaultMediaSourceFactory(ds).createMediaSource(item)
-            player.setMediaSource(source)
+            player.setMediaSource(source, startMs)
+            loaded = target
             player.trackSelectionParameters = trackParameters(s)
             player.prepare()
             player.playWhenReady = true
-            positionMs = 0
+            positionMs = startMs
             durationMs = 0
             controls = true
         } catch (e: Exception) {
@@ -362,6 +383,13 @@ fun WatchPlayerScreen(
                 if (player.duration > 0) durationMs = player.duration
             }
             delay(400)
+        }
+    }
+
+    LaunchedEffect(player) {
+        while (isActive) {
+            delay(15_000)
+            if (player.isPlaying) report()
         }
     }
 

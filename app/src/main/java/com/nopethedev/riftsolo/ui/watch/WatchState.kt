@@ -1,5 +1,7 @@
 package com.nopethedev.riftsolo.ui.watch
 
+import com.nopethedev.riftsolo.core.sync.RiftFeed
+import com.nopethedev.riftsolo.core.sync.RiftTitle
 import com.nopethedev.riftsolo.core.vidrift.EpisodeInfo
 import com.nopethedev.riftsolo.core.vidrift.MediaCard
 import com.nopethedev.riftsolo.core.vidrift.MediaDetail
@@ -22,7 +24,12 @@ data class WatchUiState(
     val episodes: List<EpisodeInfo> = emptyList(),
     val episodesLoading: Boolean = false,
     val episodesError: String? = null,
-)
+    /** Signed in to your own Rift: its Continue Watching, My List and library. */
+    val rift: RiftFeed? = null,
+) {
+    fun resumeFor(kind: MediaKind, id: Int) = rift?.continueWatching?.firstOrNull { it.tmdbId == id && it.kind == kind.api }
+    fun listed(kind: MediaKind, id: Int) = rift?.myList?.any { it.tmdbId == id && it.kind == kind.api } == true
+}
 
 class WatchActions(
     val openDetail: (MediaCard) -> Unit = {},
@@ -34,4 +41,6 @@ class WatchActions(
     val play: (com.nopethedev.riftsolo.core.vidrift.WatchTarget) -> Unit = {},
     val selectSeason: (Int) -> Unit = {},
     val retryDetail: () -> Unit = {},
+    val setListed: (RiftTitle, Boolean) -> Unit = { _, _ -> },
+    val removeContinue: (RiftTitle) -> Unit = {},
 )

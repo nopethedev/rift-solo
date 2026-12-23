@@ -14,6 +14,8 @@ import com.nopethedev.riftsolo.core.engine.NewPipeEngine
 import com.nopethedev.riftsolo.core.lyrics.Lyrics
 import com.nopethedev.riftsolo.core.lyrics.LyricsService
 import com.nopethedev.riftsolo.core.sync.AccountStore
+import com.nopethedev.riftsolo.core.sync.RiftMedia
+import com.nopethedev.riftsolo.core.sync.ServerProfile
 import com.nopethedev.riftsolo.core.sync.RiftServer
 import com.nopethedev.riftsolo.core.sync.ServerCache
 import com.nopethedev.riftsolo.core.sync.SyncManager
@@ -78,7 +80,8 @@ class DesktopState(dataDir: File = AppDirs.data) {
     val cache = Cache(dataDir).also { c -> c.remote = ServerCache(server, accounts); scope.launch(Dispatchers.IO) { c.prune() } }
     val phone = NewPipeEngine({ settings.value.providers.mapNotNull(SourceProvider::of) })
     val lavalink = LavalinkEngine({ settings.value.enabledNodes }, cache)
-    val engines = EngineHub({ settings.value.engineConfig }, phone, lavalink, cache)
+    val media = RiftMedia(accounts, server)
+    val engines = EngineHub({ settings.value.engineConfig }, phone, lavalink, cache, own = { media.song(it) })
     val recommender = Recommender(engines)
     val artists = ArtistGraph(engines, cache)
     val lyricsService = LyricsService(lavalink, cache)
@@ -314,16 +317,30 @@ class DesktopState(dataDir: File = AppDirs.data) {
 
     // ---- account ----
     fun openAuth(signUp: Boolean) { auth.value = AuthState(open = true, signUp = signUp) }
-    fun submitAuth(serverUrl: String, email: String, password: String, name: String) {
+    fun submitAuth(serverUrl: String, email: String, password: String, name: String, own: Boolean = false) {
         if (auth.value.busy) return
         auth.update { it.copy(busy = true, error = null) }
         scope.launch {
             try {
                 sync.setServer(normalizeServer(serverUrl))
-                if (auth.value.signUp) sync.signUp(email, password, name.ifBlank { settings.value.name }) else sync.signIn(email, password)
+                if (auth.value.signUp && !own) sync.signUp(email, password, name.ifBlank { settings.value.name }) else sync.signIn(email, password)
                 auth.value = AuthState()
                 loadHome(refresh = true)
             } catch (e: CancellationException) { throw e } catch (e: Exception) { auth.update { it.copy(busy = false, error = e.message ?: "Couldn't reach the server") } }
+        }
+    }
+
+    /** Your own Rift: picking the profile this computer is (see [SyncManager.profiles]). */
+    val profilePick = MutableStateFlow(AuthState())
+    fun chooseProfile(p: ServerProfile, pin: String?) {
+        if (profilePick.value.busy) return
+        profilePick.value = AuthState(busy = true)
+        scope.launch {
+            try {
+                sync.chooseProfile(p, pin)
+                profilePick.value = AuthState()
+                loadHome(refresh = true)
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { profilePick.value = AuthState(error = e.message ?: "Couldn't reach the server") }
         }
     }
 
@@ -352,7 +369,7 @@ class DesktopState(dataDir: File = AppDirs.data) {
 
     companion object {
         fun cleanArtist(a: String) = a.replace(Regex("\\s*-\\s*Topic$", RegexOption.IGNORE_CASE), "").trim()
-        fun normalizeServer(s: String): String { val t = s.trim().trimEnd('/'); return if (t.startsWith("http://") || t.startsWith("https://")) t else "https://$t" }
+        fun normalizeServer(s: String): String = RiftServer.normalizeUrl(s)
     }
 }
 

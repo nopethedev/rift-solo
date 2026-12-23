@@ -27,6 +27,7 @@ import com.nopethedev.riftsolo.ui.player.LyricsUi
 import com.nopethedev.riftsolo.ui.profile.AccountActions
 import com.nopethedev.riftsolo.ui.profile.AccountUi
 import com.nopethedev.riftsolo.ui.profile.AuthDialog
+import com.nopethedev.riftsolo.ui.profile.ProfilePickerDialog
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -231,6 +232,8 @@ private fun RiftSoloRootContent(vm: AppViewModel) {
     val account by vm.account.collectAsStateWithLifecycle()
     val syncState by vm.syncState.collectAsStateWithLifecycle()
     val auth by vm.auth.collectAsStateWithLifecycle()
+    val serverProfiles by vm.serverProfiles.collectAsStateWithLifecycle()
+    val profilePick by vm.profilePick.collectAsStateWithLifecycle()
     val discovery by vm.discovery.collectAsStateWithLifecycle()
     val artistPages by vm.artistPages.collectAsStateWithLifecycle()
     val albumPages by vm.albumPages.collectAsStateWithLifecycle()
@@ -266,6 +269,7 @@ private fun RiftSoloRootContent(vm: AppViewModel) {
     val likedIds = library.liked.map { it.id }.toSet()
 
     LaunchedEffect(tab) { if (tab == Tab.WATCH) vm.loadWatchHome() }
+    LaunchedEffect(account.isKids) { if (account.isKids && tab == Tab.WATCH) { tab = Tab.HOME; watchDetailOpen = false; watchSearchOpen = false; watchPlayer = null } }
     LaunchedEffect(watchDetailOpen, watchSearchOpen, tab) {
         if (tab == Tab.WATCH && !watchDetailOpen && !watchSearchOpen) {
             kotlinx.coroutines.delay(140)
@@ -287,6 +291,8 @@ private fun RiftSoloRootContent(vm: AppViewModel) {
         playerActions = PlayerActions(toggle = vm::toggle, next = vm::next, previous = vm::previous, seek = vm::seek, like = { player.current?.let(vm::like) }, open = { nowPlaying = true }, close = { nowPlaying = false },
             lyrics = vm::toggleLyrics, more = { menuFor = player.current }),
         nowPlaying = nowPlaying, lyrics = lyrics, glass = s.liquidGlass && !tv,
+        // Kids profiles on your own Rift don't get Watch: its catalogue isn't filtered by age rating.
+        tabs = if (account.isKids) Tab.entries - Tab.WATCH else Tab.entries,
     ) { pad ->
         val c = collection
         val page = pages.lastOrNull()
@@ -344,6 +350,8 @@ private fun RiftSoloRootContent(vm: AppViewModel) {
                         back = { watchDetailOpen = false; vm.resetWatchDetail() },
                         play = { watchPlayer = it },
                         selectSeason = vm::selectWatchSeason,
+                        setListed = { t, on -> vm.setListed(t, on) },
+                        removeContinue = { vm.removeContinue(it) },
                         retryDetail = vm::retryWatchDetail,
                     ), pad)
                 } else if (watchSearchOpen) {
@@ -368,7 +376,7 @@ private fun RiftSoloRootContent(vm: AppViewModel) {
             )
             Tab.PROFILE -> ProfileOrSettings(settingsOpen,
                 profileState(s, library, components, nodeStatus).copy(taste = taste, batteryUnrestricted = system.batteryUnrestricted, notificationsAllowed = system.notificationsAllowed, cacheBytes = cacheBytes,
-                    account = AccountUi(account.serverUrl, account.email, account.name, syncState is SyncManager.State.Syncing, account.lastSyncAt, account.lastError, account.shareCache), liquidGlass = s.liquidGlass, lyricsSource = s.lyricsSource,
+                    account = AccountUi(account.serverUrl, account.email, account.name, syncState is SyncManager.State.Syncing, account.lastSyncAt, account.lastError, account.shareCache, ownServer = account.ownServer, profileName = account.profileName), liquidGlass = s.liquidGlass, lyricsSource = s.lyricsSource,
                     accent = s.accent, background = s.background, version = appVersion,
                 ).also { LaunchedEffect(Unit) { vm.refreshCacheSize() } },
                 ProfileActions(
@@ -403,6 +411,8 @@ private fun RiftSoloRootContent(vm: AppViewModel) {
             episodes = episodes,
             resolve = { vm.resolveWatchStreams(it) },
             resolveFallback = { vm.resolveWatchFallbackStreams(it) },
+            resumeAt = vm::watchResumeMs,
+            onProgress = vm::watchProgress,
             onBack = { watchPlayer = null },
         )
     }
@@ -423,7 +433,8 @@ private fun RiftSoloRootContent(vm: AppViewModel) {
             onDismiss = { menuFor = null },
         )
     }
-    if (auth.open) AuthDialog(auth.signUp, account.serverUrl, auth.busy, auth.error, onSubmit = vm::submitAuth, onSwitch = vm::switchAuth, onDismiss = vm::closeAuth)
+    if (auth.open) AuthDialog(auth.signUp, account.serverUrl, account.kind == "rift", auth.busy, auth.error, onSubmit = vm::submitAuth, onSwitch = vm::switchAuth, onDismiss = vm::closeAuth)
+    if (account.signedIn && serverProfiles.isNotEmpty()) ProfilePickerDialog(serverProfiles, profilePick.busy, profilePick.error, onPick = vm::chooseProfile, onCancel = { vm.signOut() })
     if (confirmDelete) AlertDialog(
         onDismissRequest = { confirmDelete = false }, containerColor = Rift.Surface,
         title = { Text("Delete your account?") },
@@ -476,11 +487,12 @@ fun profileState(
 fun MainScaffold(
     tab: Tab, onTab: (Tab) -> Unit, player: PlayerState, liked: Boolean, playerActions: PlayerActions, nowPlaying: Boolean,
     lyrics: LyricsUi = LyricsUi(), glass: Boolean = false,
+    tabs: List<Tab> = Tab.entries,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     if (LocalIsTv.current) {
         Box(Modifier.fillMaxSize().background(Rift.Bg)) {
-            TvMainScaffold(tab, onTab, player, liked, playerActions, content)
+            TvMainScaffold(tab, onTab, player, liked, playerActions, tabs, content)
             AnimatedVisibility(nowPlaying && player.current != null, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
                 NowPlayingScreen(player, liked, playerActions, lyrics = lyrics)
             }
@@ -494,7 +506,7 @@ fun MainScaffold(
             bottomBar = {
                 val nav: @Composable (Boolean) -> Unit = { inGlass ->
                     NavigationBar(containerColor = Color.Transparent, tonalElevation = 0.dp, windowInsets = if (inGlass) androidx.compose.foundation.layout.WindowInsets(0) else NavigationBarDefaults.windowInsets) {
-                        Tab.entries.forEach { t ->
+                        tabs.forEach { t ->
                             NavigationBarItem(
                                 selected = t == tab, onClick = { onTab(t) },
                                 icon = { Icon(if (t == tab) t.on else t.off, t.label) }, label = { Text(t.label) },
@@ -532,7 +544,7 @@ fun MainScaffold(
 /** TV layout: a left navigation rail that works with a remote and a now-playing bar at the bottom. */
 @Composable
 private fun TvMainScaffold(
-    tab: Tab, onTab: (Tab) -> Unit, player: PlayerState, liked: Boolean, playerActions: PlayerActions,
+    tab: Tab, onTab: (Tab) -> Unit, player: PlayerState, liked: Boolean, playerActions: PlayerActions, tabs: List<Tab>,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val focusMemory = LocalTvFocus.current
@@ -548,7 +560,7 @@ private fun TvMainScaffold(
                     kotlinx.coroutines.delay(100)
                     runCatching { selectedRequests[tab]?.requestFocus() }
                 }
-                Tab.entries.forEach { t ->
+                tabs.forEach { t ->
                     val selected = t == tab
                     val shape = RoundedCornerShape(16.dp)
                     Row(

@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
 import com.nopethedev.riftsolo.core.data.Cache
 import com.nopethedev.riftsolo.core.lyrics.LyricsService
 import com.nopethedev.riftsolo.core.sync.AccountStore
+import com.nopethedev.riftsolo.core.sync.RiftMedia
 import com.nopethedev.riftsolo.core.sync.RiftServer
 import com.nopethedev.riftsolo.core.sync.ServerCache
 import com.nopethedev.riftsolo.core.sync.SyncManager
@@ -42,7 +43,8 @@ class RiftSoloApp : Application() {
     val lyrics by lazy { LyricsService(lavalink, cache) }
     val artists by lazy { ArtistGraph(engines, cache) }
     val lavalink by lazy { LavalinkEngine({ settings.current().enabledNodes }, cache) }
-    val engines by lazy { EngineHub({ settings.current().engineConfig }, phone, lavalink, cache) }
+    val media by lazy { RiftMedia(accounts, server) }
+    val engines by lazy { EngineHub({ settings.current().engineConfig }, phone, lavalink, cache, own = { media.song(it) }) }
     val components by lazy { Components(phone, lavalink) }
     val recommender by lazy { Recommender(engines) }
     /** Rebuilt from the library on demand: cheap (a few thousand entries at most). */

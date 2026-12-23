@@ -44,6 +44,8 @@ class EngineHub(
     val phone: NewPipeEngine,
     val lavalink: LavalinkEngine,
     private val cache: Cache? = null,
+    /** Your own Rift's copy of a song, when signed in to one that has it (see RiftMedia.song). */
+    private val own: suspend (Track) -> PlayableStream? = { null },
 ) {
     private val tracks = ListSerializer(Track.serializer())
 
@@ -89,6 +91,8 @@ class EngineHub(
      * The match is remembered, and the stream URL is reused until YouTube's expiry, so replaying a song costs nothing.
      */
     suspend fun open(track: Track, fresh: Boolean = false): PlayableStream {
+        // Not cached: the link is short-lived, and a retry ([fresh]) goes to the normal sources instead.
+        if (!fresh) own(track)?.let { return it }
         if (!fresh) cachedStream(track.url)?.let { return it }
         var last: Exception? = null
         val tried = HashSet<String>()

@@ -1,5 +1,12 @@
 package com.nopethedev.riftsolo.ui.watch
 
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import com.nopethedev.riftsolo.core.sync.RiftTitle
+import com.nopethedev.riftsolo.core.sync.RiftFeed
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -129,6 +136,10 @@ fun WatchHomeScreen(state: WatchUiState, actions: WatchActions, contentPadding: 
                 IconButton(actions.refreshHome) { Icon(Icons.Rounded.Refresh, "Refresh", tint = Rift.Text) }
             }
         }
+        val own = ownRows(state.rift)
+        itemsIndexed(own, key = { _, r -> r.row.id }) { rowIndex, r ->
+            WatchRowView(r.row, tv, firstCardFocus = if (rowIndex == 0) firstFocus else null, onOpen = actions.openDetail, marks = r.marks)
+        }
         if (state.homeError != null && state.home.isEmpty()) {
             item { WatchErrorCard(state.homeError, actions.refreshHome) }
         } else if (state.homeLoading && state.home.isEmpty()) {
@@ -137,7 +148,7 @@ fun WatchHomeScreen(state: WatchUiState, actions: WatchActions, contentPadding: 
             itemsIndexed(state.home, key = { _, r -> r.id }) { rowIndex, row ->
                 WatchRowView(
                     row, tv,
-                    firstCardFocus = if (rowIndex == 0) firstFocus else null,
+                    firstCardFocus = if (rowIndex == 0 && own.isEmpty()) firstFocus else null,
                     onOpen = actions.openDetail,
                 )
             }
@@ -182,7 +193,7 @@ private fun WatchHomeSkeleton() {
 }
 
 @Composable
-private fun WatchRowView(row: MediaRow, tv: Boolean, firstCardFocus: FocusRequester?, onOpen: (MediaCard) -> Unit) {
+private fun WatchRowView(row: MediaRow, tv: Boolean, firstCardFocus: FocusRequester?, onOpen: (MediaCard) -> Unit, marks: Map<String, CardMark> = emptyMap()) {
     val cardW = if (tv) 200.dp else 142.dp
     Column(Modifier.padding(bottom = 26.dp)) {
         Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp)) {
@@ -191,14 +202,14 @@ private fun WatchRowView(row: MediaRow, tv: Boolean, firstCardFocus: FocusReques
         }
         LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(if (tv) 18.dp else 12.dp)) {
             itemsIndexed(row.items, key = { _, c -> "${c.kind.api}-${c.id}" }) { i, card ->
-                WatchPosterCard(card, cardW, tv, focus = if (i == 0) firstCardFocus else null) { onOpen(card) }
+                WatchPosterCard(card, cardW, tv, focus = if (i == 0) firstCardFocus else null, mark = marks["${card.kind.api}-${card.id}"]) { onOpen(card) }
             }
         }
     }
 }
 
 @Composable
-private fun WatchPosterCard(card: MediaCard, width: Dp, tv: Boolean, focus: FocusRequester?, onClick: () -> Unit) {
+private fun WatchPosterCard(card: MediaCard, width: Dp, tv: Boolean, focus: FocusRequester?, mark: CardMark? = null, onClick: () -> Unit) {
     Column(
         Modifier.width(width)
             .then(if (focus != null) Modifier.focusRequester(focus) else Modifier)
@@ -215,11 +226,16 @@ private fun WatchPosterCard(card: MediaCard, width: Dp, tv: Boolean, focus: Focu
                     Text("TV", style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.Bold)
                 }
             }
+            if (mark?.progress != null) {
+                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(5.dp).background(Color.White.copy(alpha = 0.28f))) {
+                    Box(Modifier.fillMaxHeight().fillMaxWidth(mark.progress).background(Rift.Accent))
+                }
+            }
         }
         Spacer(Modifier.height(8.dp))
         Text(card.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = if (tv) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
         Text(
-            listOf(card.year, if (card.rating > 0) "★ %.1f".format(card.rating) else "").filter { it.isNotBlank() }.joinToString(" · "),
+            mark?.label ?: listOf(card.year, if (card.rating > 0) "★ %.1f".format(card.rating) else "").filter { it.isNotBlank() }.joinToString(" · "),
             style = MaterialTheme.typography.bodySmall, color = Rift.Muted, maxLines = 1,
         )
     }
@@ -375,10 +391,13 @@ fun WatchDetailScreen(state: WatchUiState, actions: WatchActions, contentPadding
         }
         val card = detail.card
         val episodes: List<EpisodeInfo> = state.episodes
+        // Your own Rift's Continue Watching decides where Play carries on.
+        val resume = state.resumeFor(card.kind, card.id)
         val playTarget: WatchTarget = if (card.kind == MediaKind.TV) {
-            val ep = episodes.firstOrNull()
+            val ep = episodes.firstOrNull { resume != null && resume.season == state.season && it.number == resume.episode } ?: episodes.firstOrNull()
             WatchTarget(card.kind, card.id, card.title, state.season, ep?.number ?: 1, ep?.name, card.posterUrl, card.year)
         } else WatchTarget(card.kind, card.id, card.title, posterUrl = card.posterUrl, year = card.year)
+        val resuming = resume != null && resume.positionSec > 0 && (card.kind == MediaKind.MOVIE || (resume.season == playTarget.season && resume.episode == playTarget.episode))
 
         LazyColumn(
             modifier.fillMaxSize(),
@@ -422,19 +441,30 @@ fun WatchDetailScreen(state: WatchUiState, actions: WatchActions, contentPadding
                 Column(Modifier.padding(horizontal = 20.dp)) {
                     Spacer(Modifier.height(if (tv) 14.dp else 4.dp))
                     Button(
-                        onClick = {
-                            if (card.kind == MediaKind.TV) {
-                                // Play selected season's first available episode when episodes are loaded.
-                                actions.play(playTarget)
-                            } else actions.play(playTarget)
-                        },
+                        onClick = { actions.play(playTarget) },
                         modifier = Modifier.focusRequester(playFocus),
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF111111)),
                     ) {
                         Icon(Icons.Rounded.PlayArrow, null, Modifier.size(22.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(if (card.kind == MediaKind.TV) "Play S${state.season} · E${playTarget.episode ?: 1}" else "Play movie", fontWeight = FontWeight.Bold)
+                        val verb = if (resuming) "Resume" else "Play"
+                        Text(if (card.kind == MediaKind.TV) "$verb S${state.season} · E${playTarget.episode ?: 1}" else "$verb movie", fontWeight = FontWeight.Bold)
+                    }
+                    if (state.rift != null) {
+                        val title = RiftTitle(card.id, card.kind.api, card.title, posterUrl = card.posterUrl)
+                        val listed = state.listed(card.kind, card.id)
+                        Spacer(Modifier.height(10.dp))
+                        @OptIn(ExperimentalLayoutApi::class)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            val quiet = ButtonDefaults.buttonColors(containerColor = Rift.Surface2, contentColor = Rift.Text)
+                            Button({ actions.setListed(title, !listed) }, shape = CircleShape, colors = quiet, modifier = Modifier.tvFocus(CircleShape)) {
+                                Icon(if (listed) Icons.Rounded.Check else Icons.Rounded.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("My List")
+                            }
+                            if (resume != null) Button({ actions.removeContinue(resume) }, shape = CircleShape, colors = quiet, modifier = Modifier.tvFocus(CircleShape)) {
+                                Text("Remove from Continue Watching")
+                            }
+                        }
                     }
                     if (state.detailError != null) Text(state.detailError, color = Rift.Danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 10.dp))
                     if (detail.overview.isNotBlank()) {
@@ -519,4 +549,26 @@ private fun EpisodeRow(ep: EpisodeInfo, tv: Boolean, playFocus: FocusRequester?,
             if (meta.isNotBlank()) Text(meta, style = MaterialTheme.typography.labelSmall, color = Rift.Muted)
         }
     }
+}
+
+/** The progress bar and second line of a Continue Watching card. */
+private data class CardMark(val progress: Float?, val label: String?)
+private data class OwnRow(val row: MediaRow, val marks: Map<String, CardMark> = emptyMap())
+
+/** The rows from your own Rift, above the VidRift ones. */
+private fun ownRows(feed: RiftFeed?): List<OwnRow> {
+    if (feed == null) return emptyList()
+    fun card(t: RiftTitle) = MediaCard(t.tmdbId, if (t.kind == MediaKind.TV.api) MediaKind.TV else MediaKind.MOVIE, t.title, year = t.year?.toString().orEmpty(), posterUrl = t.posterUrl)
+    fun row(id: String, title: String, items: List<RiftTitle>) = MediaRow(id, title, items = items.map(::card).distinctBy { "${it.kind.api}-${it.id}" })
+    val marks = feed.continueWatching.associate { t ->
+        "${t.kind}-${t.tmdbId}" to CardMark(
+            progress = if (t.durationSec > 0 && t.positionSec > 0) (t.positionSec / t.durationSec).toFloat().coerceIn(0.02f, 1f) else null,
+            label = if (t.season != null && t.episode != null) "S${t.season} · E${t.episode}" else null,
+        )
+    }
+    return listOf(
+        OwnRow(row("rift-continue", "Continue Watching", feed.continueWatching), marks),
+        OwnRow(row("rift-list", "My List", feed.myList)),
+        OwnRow(row("rift-library", "On your server", feed.library)),
+    ).filter { it.row.items.isNotEmpty() }
 }
