@@ -62,6 +62,8 @@ data class AccountUi(
     /** Signed in to your own self-hosted Rift. */
     val ownServer: Boolean = false,
     val profileName: String? = null,
+    /** Someone else is watching, so this device's songs wait. */
+    val musicPaused: Boolean = false,
 ) { val signedIn get() = email != null }
 
 class AccountActions(
@@ -104,11 +106,11 @@ fun AccountCard(a: AccountUi, actions: AccountActions, modifier: Modifier = Modi
                     Text(if (a.ownServer) listOfNotNull(a.email, a.profileName).joinToString(" · ") else a.email.orEmpty())
                     if (a.ownServer) Text("Your Rift · ${a.serverUrl.substringAfter("://")}", style = MaterialTheme.typography.bodySmall, color = Rift.Muted)
                     Text(
-                        if (a.syncing) "Syncing…" else a.error ?: "Synced ${ago(a.lastSyncAt)}",
+                        if (a.musicPaused) "Music sync waits while ${a.profileName} is watching" else if (a.syncing) "Syncing…" else a.error ?: "Synced ${ago(a.lastSyncAt)}",
                         style = MaterialTheme.typography.bodySmall, color = if (a.error != null) Rift.Danger else Rift.Muted,
                     )
                 }
-                if (a.syncing) Spinner(Modifier.size(22.dp)) else TextButton(actions.sync) { Icon(Icons.Rounded.Sync, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Sync") }
+                if (a.syncing) Spinner(Modifier.size(22.dp)) else if (!a.musicPaused) TextButton(actions.sync) { Icon(Icons.Rounded.Sync, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Sync") }
             }
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -134,8 +136,10 @@ fun AccountCard(a: AccountUi, actions: AccountActions, modifier: Modifier = Modi
 fun AuthDialog(
     signUp: Boolean, serverUrl: String, serverIsOwn: Boolean, busy: Boolean, error: String?,
     onSubmit: (server: String, email: String, password: String, name: String, own: Boolean) -> Unit, onSwitch: () -> Unit, onDismiss: () -> Unit,
+    /** TV: only your own Rift means anything there (the Rift account syncs music). */
+    ownOnly: Boolean = false,
 ) {
-    var own by remember { mutableStateOf(serverIsOwn) }
+    var own by remember { mutableStateOf(serverIsOwn || ownOnly) }
     var account by remember { mutableStateOf(if (serverIsOwn) RiftServer.DEFAULT_URL else serverUrl) }
     var home by remember { mutableStateOf(if (serverIsOwn) serverUrl else "") }
     var email by remember { mutableStateOf("") }
@@ -148,7 +152,7 @@ fun AuthDialog(
         title = { Text(if (creating) "Create your account" else "Sign in") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!ownOnly) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(false to "Rift account", true to "My own Rift").forEach { (mine, label) ->
                         FilterChip(selected = own == mine, onClick = { if (!busy) own = mine }, label = { Text(label) }, modifier = Modifier.tvFocus(RoundedCornerShape(50)), shape = RoundedCornerShape(50),
                             colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Rift.Accent, selectedLabelColor = Color.White))
@@ -178,36 +182,5 @@ fun AuthDialog(
             }
         },
         dismissButton = { TextButton(onDismiss, enabled = !busy) { Text("Cancel") } },
-    )
-}
-
-/** Your own Rift: which of its profiles this device is. */
-@Composable
-fun ProfilePickerDialog(profiles: List<ServerProfile>, busy: Boolean, error: String?, onPick: (ServerProfile, String?) -> Unit, onCancel: () -> Unit) {
-    var locked by remember { mutableStateOf<ServerProfile?>(null) }
-    var pin by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = {}, containerColor = Rift.Surface,
-        title = { Text("Who's using this device?") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("This device's songs are added to the profile you pick.", style = MaterialTheme.typography.bodySmall, color = Rift.Muted)
-                profiles.forEach { p ->
-                    Button({ if (p.hasPin) { locked = p; pin = "" } else { locked = null; onPick(p, null) } }, enabled = !busy, modifier = Modifier.fillMaxWidth().tvFocus(RoundedCornerShape(50)), shape = RoundedCornerShape(50),
-                        colors = ButtonDefaults.buttonColors(containerColor = Rift.Surface2, contentColor = Rift.Text)) {
-                        Text(p.name + (if (p.isKids) " · Kids" else "") + (if (p.hasPin) " · PIN" else ""))
-                    }
-                }
-                locked?.let { p ->
-                    OutlinedTextField(pin, { v -> pin = v.filter(Char::isDigit).take(8) }, label = { Text("PIN for ${p.name}") }, singleLine = true, shape = RoundedCornerShape(12.dp), colors = fieldColors(),
-                        visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done))
-                    Button({ onPick(p, pin) }, enabled = !busy && pin.length >= 4, colors = ButtonDefaults.buttonColors(containerColor = Rift.Accent)) { Text("Continue") }
-                }
-                if (busy) Spinner(Modifier.size(22.dp))
-                if (error != null) Text(error, color = Rift.Danger, style = MaterialTheme.typography.bodySmall)
-            }
-        },
-        confirmButton = {},
-        dismissButton = { TextButton(onCancel, enabled = !busy) { Text("Sign out") } },
     )
 }

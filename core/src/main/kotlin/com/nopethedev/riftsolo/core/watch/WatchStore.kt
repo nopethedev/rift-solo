@@ -8,11 +8,11 @@ import kotlinx.serialization.json.Json
 import java.io.File
 
 /** Continue Watching and My List kept on this device, for when there's no Rift of your own to keep them. */
-class WatchStore(dir: File, private val clock: () -> Long = System::currentTimeMillis) {
+class WatchStore(dir: File, private val clock: () -> Long = System::currentTimeMillis, fileName: String = "watch.json") {
     @Serializable
     private data class Data(val watching: List<RiftTitle> = emptyList(), val myList: List<RiftTitle> = emptyList())
 
-    private val file = File(dir, "watch.json")
+    private val file = File(dir, fileName)
     private val json = Json { ignoreUnknownKeys = true }
     private var data = runCatching { json.decodeFromString<Data>(file.readText()) }.getOrDefault(Data())
 

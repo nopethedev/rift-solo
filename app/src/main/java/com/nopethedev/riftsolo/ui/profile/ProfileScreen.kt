@@ -12,6 +12,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SwitchAccount
 import androidx.compose.material3.IconButton
 import com.nopethedev.riftsolo.core.theme.Themes
 import androidx.compose.foundation.layout.Box
@@ -50,7 +51,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -113,6 +113,7 @@ class ProfileActions(
     val testExtractor: () -> Unit = {},
     val allowAllSongs: (Boolean) -> Unit = {},
     val editProfile: () -> Unit = {},
+    val switchProfile: () -> Unit = {},
     val fixBattery: () -> Unit = {},
     val allowNotifications: () -> Unit = {},
     val clearCache: () -> Unit = {},
@@ -136,7 +137,7 @@ fun ProfileScreen(state: ProfileState, actions: ProfileActions, contentPadding: 
     LazyColumn(modifier.fillMaxSize(), contentPadding = contentPadding) {
         item {
             Column(
-                Modifier.fillMaxWidth().drawBehind { drawRect(Brush.verticalGradient(listOf(Rift.Deep, Rift.Bg))) }.statusBarsPadding().padding(20.dp),
+                Modifier.fillMaxWidth().statusBarsPadding().padding(20.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Avatar(state.avatar, 88.dp)
@@ -152,7 +153,10 @@ fun ProfileScreen(state: ProfileState, actions: ProfileActions, contentPadding: 
                     Stat("${state.liked}", "Liked", Modifier.weight(1f)); Stat("${state.playlists}", "Playlists", Modifier.weight(1f)); Stat("${state.plays}", "Plays", Modifier.weight(1f))
                 }
                 Spacer(Modifier.height(12.dp))
-                OutlinedButton(actions.editProfile, shape = RoundedCornerShape(50)) { Icon(Icons.Rounded.Edit, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("Edit profile") }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(actions.editProfile, shape = RoundedCornerShape(50)) { Icon(Icons.Rounded.Edit, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("Edit profile") }
+                    OutlinedButton(actions.switchProfile, shape = RoundedCornerShape(50)) { Icon(Icons.Rounded.SwitchAccount, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("Who's watching") }
+                }
             }
         }
         item {
@@ -175,7 +179,7 @@ fun ProfileScreen(state: ProfileState, actions: ProfileActions, contentPadding: 
                         style = MaterialTheme.typography.labelMedium, color = Rift.AccentPale)
                 }
                 Spacer(Modifier.height(10.dp))
-                Text("The lightweight, portable Rift. Search through Lavalink nodes, play straight from the source, and keep your likes and playlists in sync between your phone and PC. Free and open source.",
+                Text("Music and movies, on your phone, TV and PC. Free and open source.",
                     style = MaterialTheme.typography.bodySmall, color = Rift.Muted)
                 Spacer(Modifier.height(12.dp))
                 NavRow(Icons.Rounded.Code, "GitHub", "nopethedev/rift-solo · source, releases, issues", { actions.openLink(GITHUB_URL) }, external = true)

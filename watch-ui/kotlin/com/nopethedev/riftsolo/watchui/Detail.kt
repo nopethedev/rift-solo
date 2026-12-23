@@ -187,10 +187,7 @@ private fun Facts(card: MediaCard, detail: MediaDetail) {
         detail.seasons.size.takeIf { it > 0 }?.let { "$it season${if (it > 1) "s" else ""}" },
         detail.genres.take(3).joinToString(", ").takeIf { it.isNotBlank() },
     )
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (card.rating > 0) Text("${(card.rating * 10).toInt()}% match", color = Color(0xFF34D399), fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-        Text(facts.joinToString("  •  "), color = style.text.copy(alpha = 0.8f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
+    Text(facts.joinToString("  •  "), color = style.text.copy(alpha = 0.8f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 @Composable

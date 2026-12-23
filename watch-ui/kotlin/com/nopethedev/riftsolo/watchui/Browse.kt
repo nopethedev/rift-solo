@@ -96,8 +96,6 @@ class BrowseActions(
     val peek: suspend (MediaCard) -> MediaDetail?,
 )
 
-private val Match = Color(0xFF34D399)
-
 /** A narrow touch screen (a phone held upright): smaller margins, a poster-shaped banner, and cards that don't widen. */
 private val LocalCompact = compositionLocalOf { false }
 
@@ -131,7 +129,7 @@ fun BrowsePage(
         // A phone's rows show three posters and the edge of a fourth; its grids are three across.
         val cardW = if (!compact) (maxWidth * 0.135f).coerceIn(106.dp, 210.dp) else if (grid) (maxWidth - edge * 2 - 20.dp) / 3 else (maxWidth - edge - 30.dp) / 3.3f
         val cardH = cardW * 1.5f
-        val heroH = if (compact) (maxHeight * 0.68f).coerceIn(320.dp, 540.dp) else (maxHeight * 0.72f).coerceIn(250.dp, 620.dp)
+        val heroH = if (compact) (maxHeight * 0.68f).coerceIn(320.dp, 540.dp) else if (style.tv) (maxHeight * 0.62f).coerceIn(220.dp, 460.dp) else (maxHeight * 0.72f).coerceIn(250.dp, 620.dp)
         // Grid sections are rows of as many cards as fit, keeping room for one to open.
         val perRow = if (compact) 3 else (((maxWidth - edge * 2 - cardH * (16f / 9f)) / (cardW + 10.dp)).toInt() + 1).coerceAtLeast(2)
 
@@ -199,11 +197,11 @@ private fun Hero(items: List<ShelfItem>, state: WatchUiState, actions: BrowseAct
     val hovered by hover.collectIsHoveredAsState()
     var focused by remember { mutableStateOf(false) } // rotating while selected would change what Play plays
     LaunchedEffect(items.size, index, hovered, focused) {
-        if (hovered || focused || items.size < 2) return@LaunchedEffect
+        if (style.tv || hovered || focused || items.size < 2) return@LaunchedEffect
         delay(9000)
         index = (index + 1) % items.size
     }
-    val item = items[index.coerceIn(0, items.lastIndex)]
+    val item = items[if (style.tv) 0 else index.coerceIn(0, items.lastIndex)]
     val card = item.card
     val detail by produceState<MediaDetail?>(null, card.kind, card.id) { value = null; value = actions.peek(card) }
     val d = detail?.takeIf { it.card.id == card.id }
@@ -212,6 +210,10 @@ private fun Hero(items: List<ShelfItem>, state: WatchUiState, actions: BrowseAct
     val shape = RoundedCornerShape(16.dp)
     if (LocalCompact.current) {
         UprightHero(items, index, { index = it }, d, state, actions, height)
+        return
+    }
+    if (style.tv) {
+        TvHero(card, d, actions, height, first)
         return
     }
 
@@ -225,7 +227,6 @@ private fun Hero(items: List<ShelfItem>, state: WatchUiState, actions: BrowseAct
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color.Black.copy(alpha = 0.88f), 0.5f to Color.Black.copy(alpha = 0.35f), 0.8f to Color.Transparent)))
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.7f))))
         Column(Modifier.align(Alignment.BottomStart).padding(22.dp).fillMaxWidth(0.55f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(if (card.kind == MediaKind.TV) "SERIES" else "FILM", color = Color.White.copy(alpha = 0.7f), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
             Text(card.title, color = Color.White, fontSize = 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Facts(card, d)
             val overview = d?.overview?.takeIf { it.isNotBlank() } ?: card.overview
@@ -238,16 +239,31 @@ private fun Hero(items: List<ShelfItem>, state: WatchUiState, actions: BrowseAct
             }
         }
         Column(Modifier.align(Alignment.BottomEnd).padding(18.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(
-                if (item.inLibrary) "In your library" else "Trending this week",
-                Modifier.glass(CircleShape, 0.14f).padding(horizontal = 12.dp, vertical = 5.dp), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
-            )
             if (items.size > 1) Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 repeat(items.size) { n ->
                     Box(Modifier.clip(CircleShape).clickable { index = n }.padding(vertical = 4.dp)) {
                         Box(Modifier.width(if (n == index) 24.dp else 10.dp).height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = if (n == index) 1f else 0.3f)))
                     }
                 }
+            }
+        }
+    }
+}
+
+/** The banner on a TV: the picture, the name and two buttons. It holds still. */
+@Composable
+private fun TvHero(card: MediaCard, detail: MediaDetail?, actions: BrowseActions, height: Dp, first: FocusRequester) {
+    val style = LocalWatchStyle.current
+    Box(Modifier.padding(horizontal = Edge).fillMaxWidth().height(height).clip(RoundedCornerShape(12.dp)).background(style.surface).focusGroup()) {
+        AsyncImage(detail?.backdropUrl ?: card.backdropUrl ?: card.posterUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
+        // Just enough shade behind the words.
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color.Black.copy(alpha = 0.75f), 0.6f to Color.Transparent)))
+        Column(Modifier.align(Alignment.BottomStart).padding(24.dp).fillMaxWidth(0.5f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(card.title, color = Color.White, fontSize = 32.sp, lineHeight = 36.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Facts(card, detail)
+            Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Pill("Play", { actions.play(card) }, Modifier.focusRequester(first), Icons.Rounded.PlayArrow, solid = true, focus = "hero-play")
+                Pill("More info", { actions.open(card) }, icon = Icons.Rounded.Info, glass = true, focus = "hero-info")
             }
         }
     }
@@ -265,11 +281,6 @@ private fun UprightHero(items: List<ShelfItem>, index: Int, select: (Int) -> Uni
             AsyncImage(url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
         }
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.4f to Color.Transparent, 0.75f to Color.Black.copy(alpha = 0.72f), 1f to Color.Black.copy(alpha = 0.95f))))
-        Text(
-            if (item.inLibrary) "In your library" else "Trending this week",
-            Modifier.align(Alignment.TopStart).padding(12.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 12.dp, vertical = 5.dp),
-            color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
-        )
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Text(card.title, color = Color.White, fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
             Facts(card, detail)
@@ -296,10 +307,7 @@ private fun Facts(card: MediaCard, detail: MediaDetail?) {
         detail?.genres?.firstOrNull(), card.year.takeIf { it.isNotBlank() },
         detail?.seasons?.size?.takeIf { it > 0 }?.let { "$it season${if (it > 1) "s" else ""}" },
     )
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (card.rating > 0) Text("${(card.rating * 10).toInt()}% match", color = Match, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-        Text(facts.joinToString("  •  "), color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
+    Text(facts.joinToString("  •  "), color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 /** A row of posters. With a mouse, arrows at the ends scroll it. */

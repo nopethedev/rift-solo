@@ -1,9 +1,5 @@
 package com.nopethedev.riftsolo.ui
 
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.foundation.border
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -31,7 +27,6 @@ import com.nopethedev.riftsolo.ui.player.LyricsUi
 import com.nopethedev.riftsolo.ui.profile.AccountActions
 import com.nopethedev.riftsolo.ui.profile.AccountUi
 import com.nopethedev.riftsolo.ui.profile.AuthDialog
-import com.nopethedev.riftsolo.ui.profile.ProfilePickerDialog
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -43,9 +38,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Column
@@ -140,9 +132,9 @@ import com.nopethedev.riftsolo.ui.tv.LocalIsTv
 import com.nopethedev.riftsolo.ui.tv.LocalTvFocus
 import com.nopethedev.riftsolo.ui.tv.TvFocusMemory
 import com.nopethedev.riftsolo.ui.tv.isTvDevice
-import com.nopethedev.riftsolo.ui.tv.tvClickableFocus
-import com.nopethedev.riftsolo.ui.tv.tvFocus
 import com.nopethedev.riftsolo.ui.watch.PhoneWatchBrowse
+import com.nopethedev.riftsolo.ui.watch.ProfilesActions
+import com.nopethedev.riftsolo.ui.watch.ProfilesScreen
 import com.nopethedev.riftsolo.ui.watch.PhoneWatchDetail
 import com.nopethedev.riftsolo.ui.watch.PhoneWatchScaffold
 import com.nopethedev.riftsolo.ui.watch.WatchPlayerScreen
@@ -151,6 +143,10 @@ import com.nopethedev.riftsolo.core.vidrift.MediaCard
 import com.nopethedev.riftsolo.core.watch.WatchSection
 import com.nopethedev.riftsolo.core.watch.playTarget
 import com.nopethedev.riftsolo.ui.tv.TvAvatar
+import com.nopethedev.riftsolo.ui.tv.TvSettings
+import com.nopethedev.riftsolo.ui.tv.TvSettingsActions
+import com.nopethedev.riftsolo.ui.tv.TvSettingsState
+import androidx.compose.material.icons.rounded.Settings
 import com.nopethedev.riftsolo.ui.tv.TvStyle
 import com.nopethedev.riftsolo.ui.tv.TvWatchBrowse
 import com.nopethedev.riftsolo.ui.tv.TvWatchDetail
@@ -172,8 +168,6 @@ enum class Tab(val label: String, val on: ImageVector, val off: ImageVector) {
     PROFILE("Profile", Icons.Rounded.Person, Icons.Outlined.Person),
 }
 
-private val MUSIC_TABS = setOf(Tab.HOME, Tab.SEARCH, Tab.LIBRARY)
-
 @Composable
 fun RiftSoloRoot(vm: AppViewModel) {
     val context = LocalContext.current
@@ -181,7 +175,8 @@ fun RiftSoloRoot(vm: AppViewModel) {
     val focusMemory = remember { TvFocusMemory() }
     val density = LocalDensity.current
     val tvDensity = remember(density, tv) {
-        if (tv) androidx.compose.ui.unit.Density(density.density, density.fontScale * 1.35f) else density
+        // A TV is read from across the room but shows a lot at once: everything a bit smaller than Android's default.
+        if (tv) androidx.compose.ui.unit.Density(density.density * 0.85f, density.fontScale * 1.1f) else density
     }
     CompositionLocalProvider(LocalIsTv provides tv, LocalTvFocus provides focusMemory, LocalDensity provides tvDensity) {
         RiftSoloRootContent(vm)
@@ -217,11 +212,10 @@ private fun RiftSoloRootContent(vm: AppViewModel) {
     val account by vm.account.collectAsStateWithLifecycle()
     val tv = LocalIsTv.current
     var tab by rememberSaveable { mutableStateOf(if (tv) Tab.WATCH else Tab.HOME) }
-    // The setup is about music. A TV opens on Watch, so it only asks once Music is opened; phones ask right away.
-    if (!s.onboarded && (!tv || tab in MUSIC_TABS)) {
+    // The setup is about music, which TVs don't have for now.
+    if (!s.onboarded && !tv) {
         val o by vm.onboarding.collectAsStateWithLifecycle()
         BackHandler(o.step > 0) { vm.onboardingBack() }
-        BackHandler(tv && o.step == 0 && !account.isKids) { tab = Tab.WATCH }
         val oem = remember { if (Battery.aggressiveOem) Build.MANUFACTURER.replaceFirstChar(Char::uppercase) else null }
         OnboardingScreen(o.copy(batteryUnrestricted = system.batteryUnrestricted, notificationsAllowed = system.notificationsAllowed, manufacturer = oem), OnboardingActions(
             next = vm::onboardingNext, back = vm::onboardingBack,
@@ -254,8 +248,7 @@ private fun RiftSoloRootContent(vm: AppViewModel) {
     val cacheBytes by vm.cacheBytes.collectAsStateWithLifecycle()
     val syncState by vm.syncState.collectAsStateWithLifecycle()
     val auth by vm.auth.collectAsStateWithLifecycle()
-    val serverProfiles by vm.serverProfiles.collectAsStateWithLifecycle()
-    val profilePick by vm.profilePick.collectAsStateWithLifecycle()
+    val profiles by vm.profiles.collectAsStateWithLifecycle()
     val discovery by vm.discovery.collectAsStateWithLifecycle()
     val artistPages by vm.artistPages.collectAsStateWithLifecycle()
     val albumPages by vm.albumPages.collectAsStateWithLifecycle()
@@ -282,7 +275,7 @@ private fun RiftSoloRootContent(vm: AppViewModel) {
     var restoreCard by remember { mutableStateOf<String?>(null) }
     val watchPages = rememberSaveableStateHolder()
     var fromWatch by rememberSaveable { mutableStateOf(false) }
-    val homeTab = if (tv && !account.isKids) Tab.WATCH else Tab.HOME
+    val homeTab = if (tv) Tab.WATCH else Tab.HOME
     var collection by remember { mutableStateOf<Collection?>(null) }
     var nowPlaying by rememberSaveable { mutableStateOf(false) }
     var newPlaylist by remember { mutableStateOf(false) }
@@ -298,7 +291,7 @@ private fun RiftSoloRootContent(vm: AppViewModel) {
             if (player.isPlaying) vm.toggle() // Watch has no music bar, so music doesn't play on out of sight
         }
     }
-    LaunchedEffect(account.isKids) { if (account.isKids && tab == Tab.WATCH) { tab = Tab.HOME; watchDetailOpen = false; watchPlayer = null } }
+    LaunchedEffect(account.isKids) { if (!tv && account.isKids && tab == Tab.WATCH) { tab = Tab.HOME; watchDetailOpen = false; watchPlayer = null } }
 
     BackHandler(pages.isNotEmpty() && !nowPlaying) { pages = pages.dropLast(1) }
     BackHandler(collection != null && pages.isEmpty() && !nowPlaying) { collection = null }
@@ -308,6 +301,28 @@ private fun RiftSoloRootContent(vm: AppViewModel) {
     BackHandler(fromWatch && tab == Tab.PROFILE && !settingsOpen && pages.isEmpty() && !nowPlaying) { tab = Tab.WATCH }
     BackHandler(tab == Tab.WATCH && section != WatchSection.HOME && !watchDetailOpen && !nowPlaying) { section = WatchSection.HOME }
     BackHandler(watchDetailOpen && !nowPlaying) { watchDetailOpen = false; vm.resetWatchDetail() }
+
+    // "Who's watching?" takes the whole screen; it sits after the state above, so that's all still there afterwards.
+    if (profiles.open) {
+        fun leave(to: Tab) { tab = to; collection = null; pages = emptyList(); watchDetailOpen = false; watchPlayer = null; vm.resetWatchDetail() }
+        ProfilesScreen(profiles, ProfilesActions(
+            pick = { id, pin ->
+                // A Kids profile has no Watch. Anyone else goes to Watch, except when choosing was part of signing in.
+                val kids = profiles.profiles.firstOrNull { it.id == id }?.kids == true
+                val other = id != profiles.current
+                val signingIn = profiles.mustPick
+                vm.pickProfile(id, pin) {
+                    if (other) { section = WatchSection.HOME; restoreCard = null }
+                    if (kids) { if (tab == Tab.WATCH) leave(Tab.HOME) } else if (!signingIn && tab != Tab.WATCH) leave(Tab.WATCH)
+                }
+            },
+            add = vm::addProfile, edit = vm::editProfile, remove = vm::removeProfile, retry = vm::retryProfiles,
+            close = vm::closeProfiles,
+            settings = { fromWatch = tab == Tab.WATCH; settingsOpen = false; leave(Tab.PROFILE); vm.closeProfiles() },
+            signOut = { vm.signOut() },
+        ))
+        return
+    }
 
     CompositionLocalProvider(LocalTrackMenu provides { t: Track -> menuFor = t }) {
     Box(Modifier.fillMaxSize()) {
@@ -319,6 +334,8 @@ private fun RiftSoloRootContent(vm: AppViewModel) {
         // Kids profiles on your own Rift don't get Watch: its catalogue isn't filtered by age rating.
         tabs = if (account.isKids) Tab.entries - Tab.WATCH else Tab.entries,
         avatar = s.avatar,
+        watchAvatar = profiles.active?.avatar ?: s.avatar,
+        onProfiles = vm::openProfiles,
         section = section,
         onSection = { section = it; restoreCard = null; watchDetailOpen = false; vm.resetWatchDetail() },
         bare = tab == Tab.WATCH && (watchDetailOpen || (!tv && watchPlayer != null)),
@@ -387,7 +404,7 @@ private fun RiftSoloRootContent(vm: AppViewModel) {
                     removeContinue = { vm.removeContinue(it) },
                     retry = { vm.loadWatchHome(true) },
                     peek = vm::peekWatch,
-                ), restoreCard, query = vm::setWatchQuery, submit = vm::submitWatchSearch)
+                ), restoreCard, query = vm::setWatchQuery)
             } else {
                 val open = { c: MediaCard -> vm.openWatchDetail(c); watchDetailOpen = true }
                 if (watchDetailOpen) PhoneWatchDetail(watch, DetailActions(
@@ -407,9 +424,19 @@ private fun RiftSoloRootContent(vm: AppViewModel) {
                 LibraryActions(open = { collection = it }, create = { newPlaylist = true }, openProfile = { tab = Tab.PROFILE }, importSpotify = { vm.resetImport(); importing = true }),
                 pad,
             )
-            Tab.PROFILE -> ProfileOrSettings(settingsOpen,
+            Tab.PROFILE -> if (tv) TvSettings(
+                TvSettingsState(
+                    profile = profiles.active?.name ?: s.name, email = account.email, server = account.serverUrl.substringAfter("://"),
+                    accent = s.accent, background = s.background, version = appVersion,
+                ),
+                TvSettingsActions(
+                    switchProfile = vm::openProfiles, signIn = { vm.openAuth(false) }, signOut = { vm.signOut() },
+                    accent = { a -> vm.updateSettings { it.copy(accent = a) } }, background = { b -> vm.updateSettings { it.copy(background = b) } },
+                    back = { tab = Tab.WATCH },
+                ),
+            ) else ProfileOrSettings(settingsOpen,
                 profileState(s, library, components, nodeStatus).copy(taste = taste, batteryUnrestricted = system.batteryUnrestricted, notificationsAllowed = system.notificationsAllowed, cacheBytes = cacheBytes,
-                    account = AccountUi(account.serverUrl, account.email, account.name, syncState is SyncManager.State.Syncing, account.lastSyncAt, account.lastError, account.shareCache, ownServer = account.ownServer, profileName = account.profileName), liquidGlass = s.liquidGlass, lyricsSource = s.lyricsSource,
+                    account = AccountUi(account.serverUrl, account.email, account.name, syncState is SyncManager.State.Syncing, account.lastSyncAt, account.lastError, account.shareCache, ownServer = account.ownServer, profileName = account.profileName, musicPaused = account.ownServer && !account.syncsLibrary), liquidGlass = s.liquidGlass, lyricsSource = s.lyricsSource,
                     accent = s.accent, background = s.background, version = appVersion,
                 ).also { LaunchedEffect(Unit) { vm.refreshCacheSize() } },
                 ProfileActions(
@@ -428,7 +455,7 @@ private fun RiftSoloRootContent(vm: AppViewModel) {
                     lyricsSource = { src -> vm.updateSettings { it.copy(lyricsSource = src) } },
                     accent = { a -> vm.updateSettings { it.copy(accent = a) } },
                     background = { b -> vm.updateSettings { it.copy(background = b) } },
-                    openSettings = { settingsOpen = true }, closeSettings = { settingsOpen = false },
+                    openSettings = { settingsOpen = true }, closeSettings = { settingsOpen = false }, switchProfile = vm::openProfiles,
                     openLink = { url -> runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) } },
                 ),
                 pad,
@@ -466,8 +493,7 @@ private fun RiftSoloRootContent(vm: AppViewModel) {
             onDismiss = { menuFor = null },
         )
     }
-    if (auth.open) AuthDialog(auth.signUp, account.serverUrl, account.kind == "rift", auth.busy, auth.error, onSubmit = vm::submitAuth, onSwitch = vm::switchAuth, onDismiss = vm::closeAuth)
-    if (account.signedIn && serverProfiles.isNotEmpty()) ProfilePickerDialog(serverProfiles, profilePick.busy, profilePick.error, onPick = vm::chooseProfile, onCancel = { vm.signOut() })
+    if (auth.open) AuthDialog(auth.signUp, account.serverUrl, tv || account.kind == "rift", auth.busy, auth.error, ownOnly = tv, onSubmit = vm::submitAuth, onSwitch = vm::switchAuth, onDismiss = vm::closeAuth)
     if (confirmDelete) AlertDialog(
         onDismissRequest = { confirmDelete = false }, containerColor = Rift.Surface,
         title = { Text("Delete your account?") },
@@ -523,6 +549,9 @@ fun MainScaffold(
     tabs: List<Tab> = Tab.entries,
     /** TV: the avatar in the top bar, Watch's section, and whether a title page is filling the screen. */
     avatar: String = "headphones:violet",
+    /** Who's watching, shown in Watch's bar; tapping it asks again. */
+    watchAvatar: String = avatar,
+    onProfiles: () -> Unit = {},
     section: WatchSection = WatchSection.HOME,
     onSection: (WatchSection) -> Unit = {},
     bare: Boolean = false,
@@ -532,17 +561,12 @@ fun MainScaffold(
     content: @Composable (PaddingValues) -> Unit,
 ) {
     if (LocalIsTv.current) {
-        Box(Modifier.fillMaxSize().background(Rift.Bg)) {
-            TvMainScaffold(tab, onTab, player, liked, playerActions, tabs, glass, avatar, section, onSection, bare, content)
-            AnimatedVisibility(nowPlaying && player.current != null, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
-                NowPlayingScreen(player, liked, playerActions, lyrics = lyrics)
-            }
-        }
+        TvMainScaffold(tab, onTab, watchAvatar, onProfiles, section, onSection, bare, content)
         return
     }
     // Watch is its own interface: the music tabs and player make way for Watch's top bar and tabs.
     if (tab == Tab.WATCH) {
-        PhoneWatchScaffold(section, onSection, { onTab(Tab.HOME) }, avatar, { onTab(Tab.PROFILE) }, query, onQuery, onSearch, glass, bare) { bottom ->
+        PhoneWatchScaffold(section, onSection, { onTab(Tab.HOME) }, watchAvatar, onProfiles, query, onQuery, onSearch, glass, bare) { bottom ->
             content(PaddingValues(bottom = bottom))
         }
         return
@@ -590,63 +614,24 @@ fun MainScaffold(
 }
 
 /**
- * TV layout, laid out like the website: avatar on the left, the Watch | Music switch and the sections in the middle, logo
- * on the right. Watch and Music are two interfaces; only Music has the now-playing bar. With [glass] (off by default) the
- * screen gets soft accent glows and a glass player bar; no live blur, which TV chips are too slow for.
+ * TV layout: Watch only for now. Who's watching on the left, the sections and Settings in the middle, the logo on the
+ * right. A title page and Settings fill the screen.
  */
 @Composable
 private fun TvMainScaffold(
-    tab: Tab, onTab: (Tab) -> Unit, player: PlayerState, liked: Boolean, playerActions: PlayerActions, tabs: List<Tab>, glass: Boolean,
-    avatar: String, section: WatchSection, onSection: (WatchSection) -> Unit, bare: Boolean,
+    tab: Tab, onTab: (Tab) -> Unit, avatar: String, onProfiles: () -> Unit, section: WatchSection, onSection: (WatchSection) -> Unit, bare: Boolean,
     content: @Composable (PaddingValues) -> Unit,
 ) {
-    val accent = Rift.Accent
-    val glows = if (!glass) Modifier else Modifier.drawBehind {
-        drawRect(Brush.radialGradient(listOf(accent.copy(alpha = 0.4f), Color.Transparent), center = Offset(0f, 0f), radius = size.height * 0.8f))
-        drawRect(Brush.radialGradient(listOf(accent.copy(alpha = 0.3f), Color.Transparent), center = Offset(size.width, size.height), radius = size.height * 0.8f))
-    }
-    val watching = tab == Tab.WATCH
-    // Coming to Music (or changing its section), the remote starts on the section's pill. Watch puts it on its banner.
-    val musicTabs = remember { Tab.entries.associateWith { FocusRequester() } }
-    LaunchedEffect(tab) {
-        if (watching) return@LaunchedEffect
-        kotlinx.coroutines.delay(100)
-        runCatching { musicTabs[tab]?.requestFocus() }
-    }
-    Column(Modifier.fillMaxSize().background(Rift.Bg).then(glows)) {
-        if (!bare) TvStyle {
-            TopBar(
-                watch = watching,
-                onSwitch = { watch -> onTab(if (watch) Tab.WATCH else Tab.HOME) },
-                avatar = { TvAvatar(avatar) { onTab(Tab.PROFILE) } },
-                showSwitch = Tab.WATCH in tabs,
-            ) {
-                if (watching) TvWatchSections(section, onSection)
-                else listOf(Tab.HOME, Tab.SEARCH, Tab.LIBRARY).forEach { t ->
-                    Pill(
-                        if (t == Tab.SEARCH) null else t.label, { onTab(t) }, Modifier.focusRequester(musicTabs.getValue(t)),
-                        icon = if (t == Tab.SEARCH) t.on else null, selected = t == tab, contentDescription = t.label, focus = "nav-${t.name}",
-                    )
-                }
+    Column(Modifier.fillMaxSize().background(Rift.Bg)) {
+        if (!bare && tab == Tab.WATCH) TvStyle {
+            TopBar(watch = true, onSwitch = {}, avatar = { TvAvatar(avatar, onProfiles) }, showSwitch = false) {
+                TvWatchSections(section, onSection)
+                Pill(null, { onTab(Tab.PROFILE) }, icon = Icons.Rounded.Settings, contentDescription = "Settings", focus = "nav-settings")
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) { content(PaddingValues(bottom = 12.dp)) }
-        if (!watching && player.current != null) {
-            Box(
-                if (glass) Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp).glassPanel(RoundedCornerShape(20.dp)).padding(horizontal = 4.dp, vertical = 4.dp)
-                else Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Rift.Bg, Rift.Bg))).padding(horizontal = 12.dp, vertical = 8.dp),
-            ) {
-                MiniPlayer(player, liked, playerActions, Modifier.tvFocus(RoundedCornerShape(14.dp), tag = "tv-mini-player", register = true))
-            }
-        }
     }
 }
-
-/** A still "glass" surface: a diagonal sheen over a faint tint, with light catching the top edge. */
-private fun Modifier.glassPanel(shape: Shape, tint: Color = Color.White.copy(alpha = 0.05f)): Modifier = clip(shape)
-    .background(tint)
-    .background(Brush.linearGradient(0f to Color.White.copy(alpha = 0.16f), 0.42f to Color.White.copy(alpha = 0.04f), 0.65f to Color.White.copy(alpha = 0.02f), 1f to Color.White.copy(alpha = 0.10f)))
-    .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.40f), Color.White.copy(alpha = 0.08f), Color.White.copy(alpha = 0.18f))), shape)
 
 @Composable
 private fun ProfileOrSettings(settings: Boolean, state: ProfileState, actions: ProfileActions, pad: PaddingValues) =

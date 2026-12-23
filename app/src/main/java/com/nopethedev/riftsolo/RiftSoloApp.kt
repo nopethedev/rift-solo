@@ -44,7 +44,7 @@ class RiftSoloApp : Application() {
     val artists by lazy { ArtistGraph(engines, cache) }
     val lavalink by lazy { LavalinkEngine({ settings.current().enabledNodes }, cache) }
     val media by lazy { RiftMedia(accounts, server) }
-    val watchStore by lazy { com.nopethedev.riftsolo.core.watch.WatchStore(filesDir) }
+    val watchProfiles by lazy { com.nopethedev.riftsolo.core.watch.WatchProfiles(filesDir) }
     val engines by lazy { EngineHub({ settings.current().engineConfig }, phone, lavalink, cache, own = { media.song(it) }) }
     val components by lazy { Components(phone, lavalink) }
     val recommender by lazy { Recommender(engines) }

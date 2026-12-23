@@ -19,7 +19,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -39,7 +38,7 @@ fun AppSwitch(watch: Boolean, onSwitch: (watch: Boolean) -> Unit, icons: Boolean
 fun RiftLogo(name: Boolean = true) {
     val style = LocalWatchStyle.current
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(24.dp).clip(RoundedCornerShape(7.dp)).background(Brush.linearGradient(listOf(style.accentLight, style.accent))), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(24.dp).clip(RoundedCornerShape(7.dp)).background(style.accent), contentAlignment = Alignment.Center) {
             Text("R", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Black)
         }
         if (name) {
@@ -59,8 +58,10 @@ fun TopBar(watch: Boolean, onSwitch: (Boolean) -> Unit, avatar: @Composable () -
         Box(Modifier.align(Alignment.CenterStart)) { avatar() }
         Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (showSwitch) AppSwitch(watch, onSwitch)
-            if (sections != null) Row(Modifier.glass(CircleShape).padding(3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) { sections() }
+            // Plain words on a TV, as on Netflix; a panel around them elsewhere.
+            if (sections != null) Row(if (LocalWatchStyle.current.tv) Modifier else Modifier.glass(CircleShape).padding(3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) { sections() }
         }
-        Box(Modifier.align(Alignment.CenterEnd)) { RiftLogo() }
+        // On a TV the middle is wide, so only the mark fits beside it.
+        Box(Modifier.align(Alignment.CenterEnd)) { RiftLogo(name = !LocalWatchStyle.current.tv) }
     }
 }

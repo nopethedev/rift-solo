@@ -30,7 +30,7 @@ class WatchController(
     private val scope: CoroutineScope,
     private val vidrift: VidriftClient,
     private val media: RiftMedia,
-    private val store: WatchStore,
+    private var store: WatchStore,
     private val saveScope: CoroutineScope = scope,
 ) {
     private val _state = MutableStateFlow(WatchUiState())
@@ -41,11 +41,14 @@ class WatchController(
     private var detailJob: Job? = null
     private var seasonJob: Job? = null
     private var detailCard: MediaCard? = null
+    /** Goes up when the profile or account changes, so a slow answer for the previous one is thrown away. */
+    @Volatile private var owner = 0
 
     /** Re-reads Continue Watching and My List. A Rift that can't be reached leaves what's showing. */
     fun refreshFeed() = scope.launch {
+        val mine = owner
         val feed = if (!media.on) store.feed() else try { media.feed() } catch (e: CancellationException) { throw e } catch (e: Exception) { return@launch }
-        _state.update { it.copy(rift = feed) }
+        if (mine == owner) _state.update { it.copy(rift = feed) }
     }
 
     fun loadHome(force: Boolean = false) {
@@ -210,14 +213,22 @@ class WatchController(
     fun progress(target: WatchTarget, positionMs: Long, durationMs: Long) {
         serverVideos[target]?.let { serverVideos[target] = it.copy(resumeSec = positionMs / 1000.0) }
         val t = RiftTitle(target.tmdbId, target.kind.api, target.title, year = target.year.toIntOrNull(), posterUrl = target.posterUrl, season = target.season, episode = target.episode, positionSec = positionMs / 1000.0, durationSec = durationMs / 1000.0)
+        val local = store // whoever was watching, even if the profile changes before this is saved
         saveScope.launch {
-            if (media.on) runCatching { media.progress(t, target.episodeTitle) } else store.progress(t)
+            if (media.on) runCatching { media.progress(t, target.episodeTitle) } else local.progress(t)
             refreshFeed()
         }
     }
 
-    /** Signed out or changed account: forget what came from the old one. */
+    /** Another profile on this device: its own Continue Watching and My List. */
+    fun useStore(next: WatchStore) {
+        store = next
+        accountChanged()
+    }
+
+    /** Signed out, or changed account or profile: forget what came from the old one. */
     fun accountChanged() {
+        owner++
         serverVideos.clear()
         _state.update { it.copy(rift = null) }
         refreshFeed()

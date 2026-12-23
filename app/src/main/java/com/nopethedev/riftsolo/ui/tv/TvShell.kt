@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Search
@@ -21,7 +20,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.nopethedev.riftsolo.core.watch.WatchSection
 import com.nopethedev.riftsolo.ui.components.Avatar
 import com.nopethedev.riftsolo.ui.theme.Rift
@@ -51,7 +49,7 @@ fun TvStyle(content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalWatchStyle provides style, LocalWatchFocus provides focus, content = content)
 }
 
-/** Who's watching, top left: opens the profile page. */
+/** Top left: who's watching (asks again) in Watch, the profile page in Music. */
 @Composable
 fun TvAvatar(avatar: String, onClick: () -> Unit) {
     Box(Modifier.tvClickableFocus(CircleShape, tag = "nav-avatar", register = true) { onClick() }.padding(3.dp)) {
@@ -73,7 +71,7 @@ fun TvWatchSections(section: WatchSection, onSection: (WatchSection) -> Unit) {
  * by the caller, so each section is still scrolled where it was.
  */
 @Composable
-fun TvWatchBrowse(pages: SaveableStateHolder, state: WatchUiState, section: WatchSection, actions: BrowseActions, restore: String?, query: (String) -> Unit, submit: () -> Unit) {
+fun TvWatchBrowse(pages: SaveableStateHolder, state: WatchUiState, section: WatchSection, actions: BrowseActions, restore: String?, query: (String) -> Unit) {
     val memory = LocalTvFocus.current
     LaunchedEffect(Unit) {
         if (restore == null) return@LaunchedEffect
@@ -82,24 +80,8 @@ fun TvWatchBrowse(pages: SaveableStateHolder, state: WatchUiState, section: Watc
     }
     TvStyle {
         pages.SaveableStateProvider(section.name) {
-            BrowsePage(
-                state, section, actions, Modifier.fillMaxSize().background(Rift.Bg),
-                autoFocus = restore == null && section != WatchSection.SEARCH,
-                header = if (section != WatchSection.SEARCH) null else {
-                    {
-                        androidx.compose.foundation.layout.Column(Modifier.padding(horizontal = 24.dp)) {
-                            Text(
-                                state.query.ifBlank { "Search movies and shows" }, color = if (state.query.isBlank()) Rift.Muted else Rift.Text,
-                                fontSize = 18.sp, modifier = Modifier.padding(vertical = 8.dp).size(width = 600.dp, height = 28.dp),
-                            )
-                            TvKeyboard(
-                                onKey = { query(state.query + it) }, onBackspace = { query(state.query.dropLast(1)) },
-                                onClear = { query("") }, onSearch = submit,
-                            )
-                        }
-                    }
-                },
-            )
+            if (section == WatchSection.SEARCH) TvSearch(state, actions.open, query, autoFocus = restore == null)
+            else BrowsePage(state, section, actions, Modifier.fillMaxSize().background(Rift.Bg), autoFocus = restore == null)
         }
     }
 }

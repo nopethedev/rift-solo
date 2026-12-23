@@ -29,12 +29,16 @@ data class Account(
     val profileId: String? = null,
     val profileName: String? = null,
     val isKids: Boolean = false,
+    /** Self-hosted Rift: the profile this device's songs belong to. Someone else watching doesn't get them. */
+    val musicProfileId: String? = null,
 ) {
     val signedIn get() = token != null
     val ownServer get() = signedIn && kind == "rift"
     /** Signed in and, on your own Rift, a profile chosen: ready to sync. */
     val ready get() = signedIn && (kind != "rift" || profileId != null)
     val hasServer get() = serverUrl.isNotBlank()
+    /** False while another profile of your Rift is the one in use: the library then waits. */
+    val syncsLibrary get() = kind != "rift" || musicProfileId == null || musicProfileId == profileId
 }
 
 /** The account in a small JSON file next to the library. */
@@ -43,7 +47,9 @@ class AccountStore(dir: File) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val _account = MutableStateFlow(runCatching { json.decodeFromString(Account.serializer(), file.readText()) }.getOrDefault(Account())
         // Installs from before there was a default server saved an empty one: give them the default.
-        .let { if (it.serverUrl.isBlank()) it.copy(serverUrl = RiftServer.DEFAULT_URL) else it })
+        .let { if (it.serverUrl.isBlank()) it.copy(serverUrl = RiftServer.DEFAULT_URL) else it }
+        // Signed in before the Watch profile switcher: the profile picked then is the one the songs belong to.
+        .let { if (it.musicProfileId == null) it.copy(musicProfileId = it.profileId) else it })
     val account: StateFlow<Account> = _account.asStateFlow()
 
     fun update(block: (Account) -> Account) {

@@ -103,8 +103,7 @@ fun SearchScreen(state: SearchState, actions: SearchActions, contentPadding: Pad
                         onKey = { actions.query(state.query + it) },
                         onBackspace = { actions.query(state.query.dropLast(1)) },
                         onClear = { actions.query("") },
-                        onSearch = { actions.submit() },
-                        focusRequester = keyboardFocus,
+                        focusRequester = keyboardFocus, done = "Search", onDone = { actions.submit() },
                     )
                 }
             } else TextField(

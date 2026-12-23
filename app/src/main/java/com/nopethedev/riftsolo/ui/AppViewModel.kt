@@ -17,7 +17,11 @@ import com.nopethedev.riftsolo.core.data.Settings
 import com.nopethedev.riftsolo.core.engine.ComponentId
 import com.nopethedev.riftsolo.core.engine.ComponentState
 import com.nopethedev.riftsolo.core.engine.LavalinkNode
+import com.nopethedev.riftsolo.core.watch.WatchProfiles
 import com.nopethedev.riftsolo.ui.home.HomeRow
+import com.nopethedev.riftsolo.ui.tv.isTvDevice
+import com.nopethedev.riftsolo.ui.watch.ProfilesUi
+import com.nopethedev.riftsolo.ui.watch.WatchProfileUi
 import com.nopethedev.riftsolo.ui.onboarding.ONBOARDING_STEPS
 import com.nopethedev.riftsolo.ui.onboarding.OnboardingState
 import com.nopethedev.riftsolo.ui.search.SearchState
@@ -61,6 +65,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 
 class AppViewModel(private val app: RiftSoloApp) : ViewModel() {
+    private val tv = isTvDevice(app)
     val settings: StateFlow<Settings?> = app.settings.settings.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val library = app.library.library
     val components = app.components.state
@@ -94,8 +99,8 @@ class AppViewModel(private val app: RiftSoloApp) : ViewModel() {
             }
         }
         viewModelScope.launch {
-            if (settings.filterNotNull().first().onboarded) startMain()
-            // A TV can be signed in (for Watch) without ever having set up music.
+            // A TV is Watch only for now: nothing of the music side is started there.
+            if (!tv && settings.filterNotNull().first().onboarded) startMain()
             else if (app.accounts.account.value.signedIn) app.sync.sync()
         }
         viewModelScope.launch {
@@ -141,22 +146,6 @@ class AppViewModel(private val app: RiftSoloApp) : ViewModel() {
     // ---------------- account & sync ----------------
     val account = app.accounts.account
     val syncState = app.sync.state
-    /** Your own Rift's profiles, while one still has to be picked. */
-    val serverProfiles = app.sync.profiles
-    private val _profilePick = MutableStateFlow(AuthUi())
-    val profilePick = _profilePick.asStateFlow()
-    fun chooseProfile(p: ServerProfile, pin: String?) {
-        if (_profilePick.value.busy) return
-        _profilePick.value = AuthUi(busy = true)
-        viewModelScope.launch {
-            try {
-                app.sync.chooseProfile(p, pin)
-                _profilePick.value = AuthUi()
-                refreshRift()
-                loadHome(refresh = true)
-            } catch (e: CancellationException) { throw e } catch (e: Exception) { _profilePick.value = AuthUi(error = e.message ?: "Couldn't reach the server") }
-        }
-    }
     private val _auth = MutableStateFlow(AuthUi())
     val auth = _auth.asStateFlow()
     fun openAuth(signUp: Boolean) { _auth.value = AuthUi(open = true, signUp = signUp) }
@@ -170,7 +159,7 @@ class AppViewModel(private val app: RiftSoloApp) : ViewModel() {
                 app.sync.setServer(normalizeServer(server))
                 if (_auth.value.signUp && !own) app.sync.signUp(email, password, name.ifBlank { settings.value?.name.orEmpty() }) else app.sync.signIn(email, password)
                 _auth.value = AuthUi()
-                _profilePick.value = AuthUi()
+                picking.update { it.copy(server = emptyList(), error = null) }
                 refreshRift()
                 loadHome(refresh = true)
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
@@ -179,7 +168,7 @@ class AppViewModel(private val app: RiftSoloApp) : ViewModel() {
         }
     }
     fun syncNow() = viewModelScope.launch { app.sync.sync() }
-    fun signOut() = viewModelScope.launch { app.sync.signOut(); _profilePick.value = AuthUi(); watching.accountChanged() }
+    fun signOut() = viewModelScope.launch { app.sync.signOut(); picking.update { it.copy(server = emptyList(), busy = false, error = null) }; watching.accountChanged() }
     fun deleteAccount() = viewModelScope.launch { runCatching { app.sync.deleteAccount() } }
     fun setShareCache(on: Boolean) = app.sync.setShareCache(on)
 
@@ -298,6 +287,7 @@ class AppViewModel(private val app: RiftSoloApp) : ViewModel() {
      * at a time. Refresh reshuffles from cached songs instead of hitting the node again.
      */
     fun loadHome(refresh: Boolean = false) {
+        if (tv) return
         loadDiscovery(refresh)
         homeJob?.cancel()
         homeJob = viewModelScope.launch {
@@ -402,8 +392,83 @@ class AppViewModel(private val app: RiftSoloApp) : ViewModel() {
     fun clearCache() = viewModelScope.launch { app.cache.clear(); _cacheBytes.value = app.cache.sizeBytes() }
 
     // ---------------- watch (VidRift movies & TV, and your own Rift's) ----------------
-    private val watching = WatchController(viewModelScope, app.vidrift, app.media, app.watchStore, saveScope = app.scope)
+    private val watching = WatchController(viewModelScope, app.vidrift, app.media, app.watchProfiles.store(), saveScope = app.scope)
     val watch = watching.state
+
+    // ---------------- who's watching ----------------
+    private data class Picker(val open: Boolean = false, val loading: Boolean = false, val busy: Boolean = false, val error: String? = null, val server: List<ServerProfile> = emptyList())
+
+    /** A TV asks who's watching each time the app is opened, like Netflix. */
+    private val picking = MutableStateFlow(Picker(open = tv))
+    /** Still the question asked at launch: Back then leaves the app instead of closing it. */
+    private var atLaunch = picking.value.open
+    private var profilesJob: Job? = null
+
+    val profiles = combine(picking, app.accounts.account, app.watchProfiles.state, settings.filterNotNull(), app.sync.profiles) { p, acc, local, st, asked ->
+        if (acc.ownServer) {
+            // Just signed in (or the profile is gone): one has to be picked. So does a TV left on a Kids profile, which
+            // has no Watch (its catalogue isn't filtered by age rating), and Watch is all a TV has.
+            val mustPick = (!acc.ready && asked.isNotEmpty()) || (tv && acc.isKids)
+            val list = p.server.ifEmpty { asked }.filterNot { tv && it.isKids }.map { WatchProfileUi(it.id, it.name, it.avatar, it.isKids, it.hasPin) }
+            ProfilesUi(open = p.open || mustPick, profiles = list, current = acc.profileId, currentName = acc.profileName, fromServer = true, mustPick = mustPick,
+                dismissable = !atLaunch && !mustPick, loading = p.loading, busy = p.busy, error = p.error)
+        } else {
+            val list = local.profiles.map { WatchProfileUi(it.id, it.name.ifBlank { st.name.ifBlank { "Me" } }, it.avatar.ifBlank { st.avatar }, removable = it.id != WatchProfiles.MAIN) }
+            ProfilesUi(open = p.open, profiles = list, current = local.active, fromServer = false, canAdd = list.size < WatchProfiles.MAX, dismissable = !atLaunch)
+        }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, ProfilesUi(open = atLaunch, loading = atLaunch))
+
+    init {
+        if (picking.value.open) loadServerProfiles()
+    }
+
+    private fun loadServerProfiles() {
+        if (!app.accounts.account.value.ownServer) return
+        profilesJob?.cancel()
+        picking.update { it.copy(loading = true, error = null) }
+        profilesJob = viewModelScope.launch {
+            try {
+                val all = app.sync.serverProfiles()
+                picking.update { it.copy(loading = false, server = all) }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { picking.update { it.copy(loading = false, error = e.message ?: "Couldn't reach the server") } }
+        }
+    }
+
+    fun openProfiles() { atLaunch = false; picking.update { it.copy(open = true, busy = false, error = null) }; loadServerProfiles() }
+    fun retryProfiles() = loadServerProfiles()
+    fun closeProfiles() { atLaunch = false; picking.update { it.copy(open = false, busy = false, error = null) } }
+
+    /** [done] runs once [id] is the one watching: at once here, after the server agreed (and its PIN) on your own Rift. */
+    fun pickProfile(id: String, pin: String? = null, done: () -> Unit = {}) {
+        val account = app.accounts.account.value
+        if (!account.ownServer) {
+            if (id != app.watchProfiles.state.value.active) { app.watchProfiles.select(id); watching.useStore(app.watchProfiles.store()) }
+            done()
+            closeProfiles()
+            return
+        }
+        val profile = (picking.value.server + app.sync.profiles.value).firstOrNull { it.id == id } ?: return
+        if (profile.id == account.profileId && !profile.hasPin) { done(); closeProfiles(); return }
+        if (picking.value.busy) return
+        picking.update { it.copy(busy = true, error = null) }
+        viewModelScope.launch {
+            try {
+                app.sync.chooseProfile(profile, pin)
+                watching.accountChanged()
+                done()
+                closeProfiles()
+                loadHome(refresh = true)
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { picking.update { it.copy(busy = false, error = e.message ?: "Couldn't reach the server") } }
+        }
+    }
+
+    fun addProfile(name: String, avatar: String) { app.watchProfiles.add(name, avatar) }
+    fun editProfile(id: String, name: String, avatar: String) = app.watchProfiles.edit(id, name, avatar)
+    fun removeProfile(id: String) {
+        val wasActive = id == app.watchProfiles.state.value.active
+        app.watchProfiles.remove(id)
+        if (wasActive) watching.useStore(app.watchProfiles.store())
+    }
 
     fun refreshRift() = watching.refreshFeed()
     fun setListed(t: RiftTitle, listed: Boolean) = watching.setListed(t, listed)

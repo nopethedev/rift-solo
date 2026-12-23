@@ -41,17 +41,30 @@ class SyncManager(
     private suspend fun enter(block: suspend () -> RiftServer.Session) {
         val s = block()
         val profile = s.profiles.firstOrNull { it.id == s.profileId }
-        accounts.update { it.copy(token = s.token, email = s.user.email, name = s.user.name, libraryVersion = 0, lastError = null, kind = s.kind, profileId = profile?.id, profileName = profile?.name, isKids = profile?.isKids == true) }
+        accounts.update { it.copy(token = s.token, email = s.user.email, name = s.user.name, libraryVersion = 0, lastError = null, kind = s.kind, profileId = profile?.id, profileName = profile?.name, isKids = profile?.isKids == true, musicProfileId = profile?.id) }
         if (s.kind == "rift" && profile == null) _profiles.value = s.profiles else sync()
     }
 
-    /** Your own Rift: picks the profile to sync with (and its PIN, if it has one), then syncs. */
+    /**
+     * Your own Rift: picks who is using the app (with the PIN, if the profile has one), then syncs. The first pick after
+     * signing in is also the one this device's songs belong to.
+     */
     suspend fun chooseProfile(profile: ServerProfile, pin: String? = null) {
         val token = accounts.account.value.token ?: return
         server.selectProfile(token, profile.id, pin)
         _profiles.value = emptyList()
-        accounts.update { it.copy(profileId = profile.id, profileName = profile.name, isKids = profile.isKids, libraryVersion = 0) }
+        accounts.update {
+            it.copy(profileId = profile.id, profileName = profile.name, isKids = profile.isKids, libraryVersion = 0, lastError = null, musicProfileId = it.musicProfileId ?: profile.id)
+        }
         sync()
+    }
+
+    /** Your own Rift's profiles, as they are now. Forgets whose songs these were if that profile is gone. */
+    suspend fun serverProfiles(): List<ServerProfile> {
+        val token = accounts.account.value.token ?: return emptyList()
+        val all = server.profiles(token)
+        accounts.update { a -> if (all.isNotEmpty() && all.none { it.id == a.musicProfileId }) a.copy(musicProfileId = null) else a }
+        return all
     }
 
     suspend fun signOut() {
@@ -81,6 +94,7 @@ class SyncManager(
             if (_profiles.value.isEmpty()) runCatching { _profiles.value = server.profiles(token) }
             return@withLock false
         }
+        if (!acc.syncsLibrary) return@withLock true
         _state.value = State.Syncing
         try {
             repeat(4) {
@@ -110,5 +124,5 @@ class SyncManager(
     }
 
     /** [Account.kind] stays: it describes the server address, which is still there. */
-    private fun Account.signedOut() = copy(token = null, email = null, name = null, libraryVersion = 0, lastSyncAt = 0, profileId = null, profileName = null, isKids = false)
+    private fun Account.signedOut() = copy(token = null, email = null, name = null, libraryVersion = 0, lastSyncAt = 0, profileId = null, profileName = null, isKids = false, musicProfileId = null)
 }

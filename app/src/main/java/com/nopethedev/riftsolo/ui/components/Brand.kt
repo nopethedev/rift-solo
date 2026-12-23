@@ -10,6 +10,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Nightlight
+import androidx.compose.material.icons.rounded.SentimentSatisfied
+import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Headphones
@@ -84,11 +89,15 @@ val AVATAR_ICONS: Map<String, ImageVector> = linkedMapOf(
     "headphones" to Icons.Rounded.Headphones, "note" to Icons.Rounded.MusicNote, "rocket" to Icons.Rounded.RocketLaunch,
     "star" to Icons.Rounded.Star, "flame" to Icons.Rounded.LocalFireDepartment, "heart" to Icons.Rounded.Favorite,
     "bolt" to Icons.Rounded.Bolt, "cat" to Icons.Rounded.Pets, "sparkle" to Icons.Rounded.AutoAwesome,
+    // Rift's website has these too, so profiles made there look the same here.
+    "smile" to Icons.Rounded.SentimentSatisfied, "ghost" to Icons.Rounded.Nightlight, "bot" to Icons.Rounded.SmartToy,
+    "crown" to Icons.Rounded.WorkspacePremium, "gamepad" to Icons.Rounded.SportsEsports,
 )
 val AVATAR_COLORS: Map<String, Pair<Color, Color>> = linkedMapOf(
     "violet" to (Color(0xFF8B5CF6) to Color(0xFF5B21B6)), "rose" to (Color(0xFFFB7185) to Color(0xFFBE123C)),
     "amber" to (Color(0xFFFBBF24) to Color(0xFFB45309)), "emerald" to (Color(0xFF34D399) to Color(0xFF047857)),
     "sky" to (Color(0xFF38BDF8) to Color(0xFF0369A1)), "fuchsia" to (Color(0xFFE879F9) to Color(0xFFA21CAF)),
+    "orange" to (Color(0xFFFB923C) to Color(0xFFC2410C)), "teal" to (Color(0xFF2DD4BF) to Color(0xFF0F766E)),
 )
 
 @Composable

@@ -123,7 +123,7 @@ fun PhoneWatchScaffold(
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { AppSwitch(true, { watch -> if (!watch) onMusic() }, icons = false) }
                     Pill(null, { onSection(WatchSection.SEARCH) }, icon = Icons.Rounded.Search, contentDescription = "Search")
                     Spacer(Modifier.size(4.dp))
-                    Box(Modifier.clip(CircleShape).clickable(onClickLabel = "Profile", onClick = onProfile)) { Avatar(avatar, 32.dp) }
+                    Box(Modifier.clip(CircleShape).clickable(onClickLabel = "Who's watching", onClick = onProfile)) { Avatar(avatar, 32.dp) }
                 }
                 Box(Modifier.weight(1f)) { content(if (glassBar != null) bar + 40.dp else bar + 8.dp) }
             }

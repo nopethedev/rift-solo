@@ -59,15 +59,12 @@ val LocalWatchFocus = staticCompositionLocalOf<WatchFocus?> { null }
 @Composable
 internal fun focusKey(key: String?): Modifier = if (key == null) Modifier else LocalWatchFocus.current?.modifier(key) ?: Modifier
 
-/** A translucent panel with a lit edge: the website's glass, without the blur (too slow on TV boxes). */
-fun Modifier.glass(shape: Shape, fill: Float = 0.09f): Modifier = this
-    .clip(shape)
-    .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = fill + 0.04f), Color.White.copy(alpha = fill))))
-    .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.06f))), shape)
+/** A flat translucent panel. */
+fun Modifier.glass(shape: Shape, fill: Float = 0.1f): Modifier = this.clip(shape).background(Color.White.copy(alpha = fill))
 
 /**
  * A pill or round button. [solid] is the white one (Play, the active Watch/Music side); [selected] is the current
- * section. A focused (remote) or pointed-at pill lights up.
+ * section. A pointed-at pill lights up. On a TV only the one the remote is on is white, so it can't be missed.
  */
 @Composable
 fun Pill(
@@ -88,16 +85,19 @@ fun Pill(
     val shape = CircleShape
     val lit = hovered || focused
     val fill = when {
+        style.tv -> Modifier.clip(shape).background(
+            when { focused -> Color.White; solid || selected -> Color.White.copy(alpha = 0.22f); glass -> Color.White.copy(alpha = 0.1f); else -> Color.Transparent },
+        )
         solid -> Modifier.clip(shape).background(if (lit) Color(0xFFE4E4EE) else Color.White)
         glass -> Modifier.glass(shape, if (lit) 0.22f else 0.09f)
         selected -> Modifier.clip(shape).background(Color.White.copy(alpha = if (lit) 0.3f else 0.2f))
         lit -> Modifier.clip(shape).background(Color.White.copy(alpha = 0.14f))
         else -> Modifier.clip(shape)
     }
-    val ink = if (solid) Color.Black else if (selected || lit) style.text else style.text.copy(alpha = 0.75f)
+    val ink = if (if (style.tv) focused else solid) Color.Black else if (selected || lit || solid) style.text else style.text.copy(alpha = 0.75f)
     Box(
         modifier.then(fill)
-            .then(if (focused) Modifier.border(2.dp, if (solid) style.accentLight else Color.White, shape) else Modifier)
+            .then(if (focused && !style.tv) Modifier.border(2.dp, if (solid) style.accentLight else Color.White, shape) else Modifier)
             .then(focusKey(focus))
             .onFocusChanged { focused = it.isFocused }
             .hoverable(hover)

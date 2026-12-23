@@ -11,15 +11,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Backspace
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -36,7 +35,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
@@ -76,9 +74,9 @@ class TvFocusMemory {
 val LocalTvFocus = compositionLocalOf<TvFocusMemory?> { null }
 
 /**
- * The Rift-style focus state for D-pad / remote navigation: a bright violet-white ring with a soft glow, only while
- * the item has focus, so phone screens look exactly as they did before. Needs to come after the clickable so the ring
- * draws above the background.
+ * The focus state for D-pad / remote navigation: a plain white ring, as on Netflix, only while the item has focus, so
+ * phone screens look exactly as they did before. Needs to come after the clickable so the ring draws above the
+ * background.
  */
 fun Modifier.tvFocus(
     shape: Shape = RoundedCornerShape(8.dp),
@@ -98,11 +96,7 @@ fun Modifier.tvFocus(
         if (state.isFocused != focused) focused = state.isFocused
         if (state.isFocused) memory?.noteFocused(tag)
     }.then(
-        if (focused) Modifier
-            .clip(shape)
-            .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.10f), Color.White.copy(alpha = 0.03f))))
-            .border(3.dp, Brush.linearGradient(listOf(Color.White, Rift.AccentLight, Rift.Accent)), shape)
-        else Modifier
+        if (focused) Modifier.border(2.5.dp, Color.White, shape) else Modifier
     )
 }
 
@@ -117,58 +111,48 @@ fun tvDp(phone: Dp, tv: Dp): Dp = if (LocalIsTv.current) tv else phone
 fun tvSp(phone: Int, tv: Int): Int = if (LocalIsTv.current) tv else phone
 
 /**
- * Simple grid keyboard for a TV remote: D-pad moves between keys, OK types the key. Used on the Watch and music search
- * screens when the system keyboard is awkward with a remote.
+ * A compact keyboard for a TV remote, six keys across as on Netflix: the D-pad moves between keys, OK types. Used by
+ * search and for profile names. [done] adds a last key with that label.
  */
 @Composable
 fun TvKeyboard(
     onKey: (String) -> Unit,
     onBackspace: () -> Unit,
     onClear: () -> Unit,
-    onSearch: () -> Unit,
     modifier: Modifier = Modifier,
     focusRequester: FocusRequester? = null,
+    done: String? = null,
+    onDone: () -> Unit = {},
 ) {
-    val rows = listOf(
-        listOf("a", "b", "c", "d", "e", "f", "g", "h", "i", "j"),
-        listOf("k", "l", "m", "n", "o", "p", "q", "r", "s", "t"),
-        listOf("u", "v", "w", "x", "y", "z", "1", "2", "3", "0"),
-    )
-    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Rift.Surface).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        rows.forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    val keys = ('a'..'z').map(Char::toString) + ('1'..'9').map(Char::toString) + "0"
+    Column(modifier.width(TV_KEYBOARD_WIDTH), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        keys.chunked(6).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 row.forEach { key ->
-                    val req = if (focusRequester != null && row.first() == key && rows.first() == row) Modifier.focusRequester(focusRequester) else Modifier
-                    Box(
-                        Modifier.weight(1f).then(req).clip(RoundedCornerShape(10.dp)).background(Rift.Surface2)
-                            .tvClickableFocus(RoundedCornerShape(10.dp)) { onKey(key) }
-                            .padding(vertical = 10.dp),
-                        contentAlignment = Alignment.Center,
-                    ) { Text(key.uppercase(), fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+                    TvKey(Modifier.weight(1f).then(if (focusRequester != null && key == "a") Modifier.focusRequester(focusRequester) else Modifier), { onKey(key) }) {
+                        Text(key.uppercase(), color = it, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TvKey("Space", Modifier.weight(1.4f)) { onKey(" ") }
-            TvKey("Clear", Modifier.weight(1f)) { onClear() }
-            Box(
-                Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(Rift.Surface2).tvClickableFocus(RoundedCornerShape(10.dp)) { onBackspace() }.padding(vertical = 10.dp),
-                contentAlignment = Alignment.Center,
-            ) { Icon(Icons.AutoMirrored.Rounded.Backspace, "Backspace", tint = Rift.Text) }
-            Box(
-                Modifier.weight(1.4f).clip(RoundedCornerShape(10.dp)).background(Rift.Accent)
-                    .tvClickableFocus(RoundedCornerShape(10.dp)) { onSearch() }
-                    .padding(vertical = 10.dp),
-                contentAlignment = Alignment.Center,
-            ) { Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Rounded.Search, null, Modifier.size(18.dp), tint = Color.White); Spacer(Modifier.width(6.dp)); Text("Search", color = Color.White, fontWeight = FontWeight.Bold) } }
+        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            TvKey(Modifier.weight(1f), { onKey(" ") }) { Text("Space", color = it, fontSize = 12.sp, maxLines = 1) }
+            TvKey(Modifier.weight(1f), onBackspace) { Icon(Icons.AutoMirrored.Rounded.Backspace, "Delete", Modifier.size(18.dp), tint = it) }
+            TvKey(Modifier.weight(1f), onClear) { Text("Clear", color = it, fontSize = 12.sp, maxLines = 1) }
         }
+        if (done != null) TvKey(Modifier.fillMaxWidth().padding(top = 6.dp), onDone) { Text(done, color = it, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
     }
 }
 
+val TV_KEYBOARD_WIDTH = 252.dp
+
+/** [content] gets the colour to draw in: black on the white key the remote is on. */
 @Composable
-private fun TvKey(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun TvKey(modifier: Modifier, onClick: () -> Unit, content: @Composable (Color) -> Unit) {
+    var focused by remember { mutableStateOf(false) }
     Box(
-        modifier.clip(RoundedCornerShape(10.dp)).background(Rift.Surface2).tvClickableFocus(RoundedCornerShape(10.dp)) { onClick() }.padding(vertical = 10.dp),
+        modifier.height(38.dp).onFocusChanged { focused = it.isFocused }.clip(RoundedCornerShape(6.dp))
+            .background(if (focused) Color.White else Color.White.copy(alpha = 0.07f)).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Text(label, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+    ) { content(if (focused) Color.Black else Rift.Text) }
 }
