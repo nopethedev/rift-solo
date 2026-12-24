@@ -116,7 +116,7 @@ fun DetailPage(state: WatchUiState, actions: DetailActions, modifier: Modifier =
                             Pill(null, actions.back, Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = topInset + 8.dp), Icons.AutoMirrored.Rounded.ArrowBack, glass = true, contentDescription = "Back")
                         }
                         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(card.title, color = style.text, fontSize = 26.sp, lineHeight = 31.sp, fontWeight = FontWeight.ExtraBold)
+                            TitleArt(card.title, detail.logoUrl, 72.dp, 280.dp, 26.sp, color = style.text)
                             Facts(card, detail)
                             val verb = if (resuming) "Resume" else "Play"
                             Pill(if (card.kind == MediaKind.TV) "$verb S${state.season} · E${target.episode ?: 1}" else verb, { actions.play(target) }, Modifier.fillMaxWidth(), Icons.Rounded.PlayArrow, solid = true)
@@ -137,7 +137,7 @@ fun DetailPage(state: WatchUiState, actions: DetailActions, modifier: Modifier =
                         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to style.bg)))
                         Pill(null, actions.back, Modifier.align(Alignment.TopStart).padding(16.dp), Icons.AutoMirrored.Rounded.ArrowBack, glass = true, contentDescription = "Back", focus = "detail-back")
                         Column(Modifier.align(Alignment.BottomStart).padding(24.dp).fillMaxWidth(0.58f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                            Text(card.title, color = style.text, fontSize = 32.sp, lineHeight = 37.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            TitleArt(card.title, detail.logoUrl, 90.dp, 340.dp, 32.sp, color = style.text)
                             Facts(card, detail)
                             val overview = detail.overview.ifBlank { card.overview }
                             if (overview.isNotBlank()) Text(overview, color = style.text.copy(alpha = 0.85f), fontSize = 13.sp, lineHeight = 19.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)

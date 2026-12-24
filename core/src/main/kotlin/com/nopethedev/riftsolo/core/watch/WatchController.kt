@@ -6,6 +6,7 @@ import com.nopethedev.riftsolo.core.sync.RiftVideo
 import com.nopethedev.riftsolo.core.vidrift.MediaCard
 import com.nopethedev.riftsolo.core.vidrift.MediaDetail
 import com.nopethedev.riftsolo.core.vidrift.MediaKind
+import com.nopethedev.riftsolo.core.vidrift.MediaRow
 import com.nopethedev.riftsolo.core.vidrift.PlayableStream
 import com.nopethedev.riftsolo.core.vidrift.SubtitleTrack
 import com.nopethedev.riftsolo.core.vidrift.VidriftClient
@@ -13,11 +14,15 @@ import com.nopethedev.riftsolo.core.vidrift.WatchTarget
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.Calendar
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -48,7 +53,62 @@ class WatchController(
     fun refreshFeed() = scope.launch {
         val mine = owner
         val feed = if (!media.on) store.feed() else try { media.feed() } catch (e: CancellationException) { throw e } catch (e: Exception) { return@launch }
-        if (mine == owner) _state.update { it.copy(rift = feed) }
+        if (mine == owner) { _state.update { it.copy(rift = feed) }; recommend() }
+    }
+
+    private var picksJob: Job? = null
+    /** What the picks on screen were made from; they're only rebuilt when that changes. */
+    private var picksFrom: Any? = null
+
+    /** "Top picks" and "Because you like" rows, from what was watched and what's in My List. */
+    private fun recommend() {
+        val feed = _state.value.rift ?: return
+        // Your own Rift only tells what's unfinished; this device also remembers what was finished.
+        val watched = if (!media.on) store.history() else feed.continueWatching.map {
+            Watched(it.tmdbId, it.kind, if (it.durationSec > 0) it.positionSec / it.durationSec else 0.5)
+        }
+        val from = watched.map { Triple(it.kind, it.tmdbId, it.completed) }.toSet() to feed.myList.map { it.kind to it.tmdbId }.toSet()
+        if (from == picksFrom) return
+        picksFrom = from
+        picksJob?.cancel()
+        val mine = owner
+        picksJob = scope.launch {
+            val rows = picksFor(watched, feed.myList)
+            if (mine != owner) return@launch
+            if (rows == null) picksFrom = null else _state.update { it.copy(picks = rows) } // null: try again next time
+        }
+    }
+
+    private suspend fun picksFor(watched: List<Watched>, saved: List<RiftTitle>): List<MediaRow>? = coroutineScope {
+        val now = System.currentTimeMillis()
+        fun kindOf(kind: String) = if (kind == MediaKind.TV.api) MediaKind.TV else MediaKind.MOVIE
+        val wanted = watched.take(30).mapNotNull { w -> Recommend.watchedWeight(w, now)?.let { Triple(kindOf(w.kind), w.tmdbId, it) } } +
+            saved.take(20).map { Triple(kindOf(it.kind), it.tmdbId, Recommend.SAVED_WEIGHT) }
+        if (wanted.isEmpty()) return@coroutineScope emptyList()
+        val signals = wanted.map { (kind, id, weight) -> async { peek(MediaCard(id, kind, ""))?.let { Recommend.Signal(it.genres, weight) } } }.awaitAll().filterNotNull()
+        val top = Recommend.rank(signals).take(3)
+        if (top.isEmpty()) return@coroutineScope null
+        val seen = (watched.map { kindOf(it.kind) to it.tmdbId } + saved.map { kindOf(it.kind) to it.tmdbId }).toSet()
+
+        suspend fun of(g: Recommend.Genre, page: Int, years: Int): List<MediaCard> {
+            val lists = listOf(MediaKind.MOVIE, MediaKind.TV).map { kind ->
+                async { Recommend.genreName(g, kind)?.let { vidrift.byGenre(kind, it, page) }.orEmpty() }
+            }.awaitAll()
+            val since = Calendar.getInstance().get(Calendar.YEAR) - years
+            return Recommend.blend(lists, listOf(1, 1), 40) { it.kind to it.id }
+                .filter { (it.kind to it.id) !in seen && (it.year.toIntOrNull() ?: since) >= since }
+        }
+
+        val rows = ArrayList<MediaRow>()
+        val used = HashSet<Pair<MediaKind, Int>>()
+        val mixed = Recommend.blend(top.map { of(it, 1, 10) }, top.indices.map { if (it == 0) 2 else 1 }, 24) { it.kind to it.id }
+        if (mixed.size >= 6) { rows += MediaRow("picks", "Top picks for you", items = mixed); used += mixed.map { it.kind to it.id } }
+        // Further down the same genre, best rated first.
+        for (g in top.take(2)) {
+            val best = of(g, 2, 20).filter { (it.kind to it.id) !in used }.sortedByDescending { it.rating }.take(20)
+            if (best.size >= 6) { rows += MediaRow("like-${g.key}", "Because you like ${g.label}", items = best); used += best.map { it.kind to it.id } }
+        }
+        rows.takeIf { it.isNotEmpty() }
     }
 
     fun loadHome(force: Boolean = false) {
@@ -230,7 +290,9 @@ class WatchController(
     fun accountChanged() {
         owner++
         serverVideos.clear()
-        _state.update { it.copy(rift = null) }
+        picksJob?.cancel()
+        picksFrom = null
+        _state.update { it.copy(rift = null, picks = emptyList()) }
         refreshFeed()
     }
 }

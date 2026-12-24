@@ -295,8 +295,12 @@ object VidriftMeta {
                 SeasonInfo(number = number, name = "Season $number", episodeCount = rows.size, year = date.take(4))
             }.orEmpty()
         val genres = meta.stringList("genre").ifEmpty { meta.stringList("genres") }
+        // The catalogue's own logo, else Metahub's, which is free and needs no key.
+        val logo = meta.field("logo").str()?.takeIf { it.startsWith("http") }?.replace("/t/p/original/", "/t/p/w500/") // drawn small
+            ?: meta.field("imdb_id").str()?.takeIf { it.matches(Regex("tt\\d+")) }?.let { "https://images.metahub.space/logo/medium/$it/img" }
         return MediaDetail(
             card = card.copy(kind = kind),
+            logoUrl = logo,
             overview = card.overview,
             genres = genres,
             runtimeMin = parseStremioRuntime(meta.field("runtime")),

@@ -100,6 +100,13 @@ class VidriftClient(
         }
     }
 
+    /** One page of a catalogue narrowed to a genre; empty when the catalogue can't answer. */
+    suspend fun byGenre(kind: MediaKind, genre: String, page: Int = 1): List<MediaCard> = withContext(Dispatchers.IO) {
+        val type = if (kind == MediaKind.MOVIE) "movie" else "series"
+        val skip = if (page > 1) "&skip=${(page - 1) * 20}" else ""
+        runCatching { VidriftMeta.parseStremioCards(catalogueRaw("${catalogueBase.trimEnd('/')}/catalog/$type/tmdb.top/genre=${enc(genre)}$skip.json")) }.getOrDefault(emptyList())
+    }
+
     suspend fun search(query: String): List<MediaCard> = withContext(Dispatchers.IO) {
         val q = query.trim()
         if (q.isEmpty()) return@withContext emptyList()

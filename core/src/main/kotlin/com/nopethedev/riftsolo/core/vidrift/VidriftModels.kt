@@ -43,6 +43,8 @@ data class MediaDetail(
     val runtimeMin: Int? = null,
     val seasons: List<SeasonInfo> = emptyList(),
     val backdropUrl: String? = null,
+    /** The title drawn in its own lettering (a transparent picture), when the catalogue has one. */
+    val logoUrl: String? = null,
 )
 
 data class SubtitleTrack(

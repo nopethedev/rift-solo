@@ -19,7 +19,7 @@ private fun RiftTitle.kindOf() = if (kind == MediaKind.TV.api) MediaKind.TV else
 /** What a section shows. Catalogue cards fill in the backdrops that Continue Watching and My List don't carry. */
 fun WatchUiState.shelves(section: WatchSection): Shelves {
     val only = when (section) { WatchSection.SHOWS -> MediaKind.TV; WatchSection.MOVIES -> MediaKind.MOVIE; else -> null }
-    val known = home.flatMap { it.items }.associateBy { it.kind to it.id }
+    val known = (home + picks).flatMap { it.items }.associateBy { it.kind to it.id }
     val owned = rift?.library.orEmpty().map { it.kindOf() to it.tmdbId }.toSet()
 
     fun item(card: MediaCard) = ShelfItem(card, inLibrary = (card.kind to card.id) in owned)
@@ -46,6 +46,7 @@ fun WatchUiState.shelves(section: WatchSection): Shelves {
     val rows = listOf(
         shelf("continue", "Continue Watching", rift?.continueWatching.orEmpty().map { item(it, continuing = true) }),
         mine,
+    ) + picks.map { row -> shelf(row.id, row.title, row.items.map { item(it) }) } + listOf(
         shelf("library", "Recently Added to Your Library", rift?.library.orEmpty().map { item(it) }),
     ) + catalogue
     // The banner: what's trending, or for shows and movies the first catalogue row of that kind.

@@ -10,6 +10,8 @@ import com.nopethedev.riftsolo.core.vidrift.MediaRow
 /** Everything the Watch screens show, on phone, TV and desktop. */
 data class WatchUiState(
     val home: List<MediaRow> = emptyList(),
+    /** Rows picked from what this profile watched and saved. */
+    val picks: List<MediaRow> = emptyList(),
     val homeLoading: Boolean = false,
     val homeError: String? = null,
     val query: String = "",

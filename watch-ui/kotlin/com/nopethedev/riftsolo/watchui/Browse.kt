@@ -4,11 +4,13 @@ package com.nopethedev.riftsolo.watchui
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -30,6 +32,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -68,6 +71,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -121,7 +125,7 @@ fun BrowsePage(
     bottomSpace: Dp = 32.dp,
 ) {
     val style = LocalWatchStyle.current
-    val shelves = remember(state.home, state.rift, state.searchResults, section) { state.shelves(section) }
+    val shelves = remember(state.home, state.picks, state.rift, state.searchResults, section) { state.shelves(section) }
     val grid = section == WatchSection.MY_LIST || section == WatchSection.SEARCH
     BoxWithConstraints(modifier.fillMaxSize()) {
         val compact = maxWidth < 600.dp && !style.tv
@@ -129,17 +133,28 @@ fun BrowsePage(
         // A phone's rows show three posters and the edge of a fourth; its grids are three across.
         val cardW = if (!compact) (maxWidth * 0.135f).coerceIn(106.dp, 210.dp) else if (grid) (maxWidth - edge * 2 - 20.dp) / 3 else (maxWidth - edge - 30.dp) / 3.3f
         val cardH = cardW * 1.5f
-        val heroH = if (compact) (maxHeight * 0.68f).coerceIn(320.dp, 540.dp) else if (style.tv) (maxHeight * 0.62f).coerceIn(220.dp, 460.dp) else (maxHeight * 0.72f).coerceIn(250.dp, 620.dp)
+        val heroH = if (compact) (maxHeight * 0.68f).coerceIn(320.dp, 540.dp) else if (style.tv) (maxHeight * 0.74f).coerceIn(260.dp, 520.dp) else (maxHeight * 0.72f).coerceIn(250.dp, 620.dp)
         // Grid sections are rows of as many cards as fit, keeping room for one to open.
         val perRow = if (compact) 3 else (((maxWidth - edge * 2 - cardH * (16f / 9f)) / (cardW + 10.dp)).toInt() + 1).coerceAtLeast(2)
 
-        CompositionLocalProvider(LocalCompact provides compact) {
-        LazyColumn(Modifier.fillMaxSize(), listState, contentPadding = PaddingValues(bottom = bottomSpace)) {
+        // A TV moves a whole row at a time: the selected row goes to the top, and the banner is always shown whole.
+        val scope = rememberCoroutineScope()
+        val pageSpec = LocalBringIntoViewSpec.current
+        val inset = with(LocalDensity.current) { 4.dp.roundToPx() }
+        fun rowModifier(index: Int): Modifier = if (!style.tv) Modifier else Modifier.onFocusChanged {
+            if (it.hasFocus) scope.launch { listState.animateScrollToItem(index, if (index == 0) 0 else -inset) }
+        }
+        val top = if (header != null) 1 else 0
+        val heroShown = shelves.hero.isNotEmpty() || (!grid && state.home.isEmpty() && state.homeError == null)
+        val firstRow = top + if (heroShown) 1 else 0
+
+        CompositionLocalProvider(LocalCompact provides compact, LocalBringIntoViewSpec provides if (style.tv) StillSpec else pageSpec) {
+        LazyColumn(Modifier.fillMaxSize(), listState, contentPadding = PaddingValues(bottom = if (style.tv) maxHeight * 0.6f else bottomSpace)) {
             if (header != null) item(key = "header") { header() }
             // The banner keeps its place while the catalogue loads; added later, it would land above what's on screen.
             val waiting = !grid && state.home.isEmpty() && state.homeError == null
             if (shelves.hero.isNotEmpty() || waiting) item(key = "hero") {
-                if (shelves.hero.isNotEmpty()) Hero(shelves.hero, state, actions, heroH, autoFocus)
+                if (shelves.hero.isNotEmpty()) Box(rowModifier(top)) { Hero(shelves.hero, state, actions, heroH, autoFocus) }
                 else Box(Modifier.padding(horizontal = edge).fillMaxWidth().height(heroH).clip(RoundedCornerShape(16.dp)).background(style.surface), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = style.accentLight)
                 }
@@ -149,12 +164,12 @@ fun BrowsePage(
                 if (cards != null) {
                     item(key = "title") { RowTitle(if (section == WatchSection.MY_LIST) "My List" else "Results for “${state.query.trim()}”") }
                     items(cards.items.chunked(perRow).withIndex().toList(), key = { "g-${it.index}" }) { (i, chunk) ->
-                        Box(Modifier.padding(bottom = if (compact) 10.dp else 0.dp)) { CardRow(Shelf("${cards.id}$i", "", chunk), state, actions, cardW) }
+                        Box(rowModifier(firstRow + 1 + i).padding(bottom = if (compact) 10.dp else 0.dp)) { CardRow(Shelf("${cards.id}$i", "", chunk), state, actions, cardW) }
                     }
                 }
             } else {
-                items(shelves.rows, key = { it.id }) { shelf ->
-                    Column(Modifier.padding(bottom = if (compact) 4.dp else 0.dp)) {
+                itemsIndexed(shelves.rows, key = { _, it -> it.id }) { i, shelf ->
+                    Column(rowModifier(firstRow + i).padding(bottom = if (compact) 4.dp else 0.dp)) {
                         RowTitle(shelf.title)
                         CardRow(shelf, state, actions, cardW)
                     }
@@ -227,7 +242,7 @@ private fun Hero(items: List<ShelfItem>, state: WatchUiState, actions: BrowseAct
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color.Black.copy(alpha = 0.88f), 0.5f to Color.Black.copy(alpha = 0.35f), 0.8f to Color.Transparent)))
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.7f))))
         Column(Modifier.align(Alignment.BottomStart).padding(22.dp).fillMaxWidth(0.55f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(card.title, color = Color.White, fontSize = 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            TitleArt(card.title, d?.logoUrl, 80.dp, 320.dp, 30.sp, pending = d == null)
             Facts(card, d)
             val overview = d?.overview?.takeIf { it.isNotBlank() } ?: card.overview
             if (overview.isNotBlank()) Text(overview, color = Color.White.copy(alpha = 0.82f), fontSize = 12.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -250,17 +265,19 @@ private fun Hero(items: List<ShelfItem>, state: WatchUiState, actions: BrowseAct
     }
 }
 
-/** The banner on a TV: the picture, the name and two buttons. It holds still. */
+/** The banner on a TV: edge to edge and fading into the page, with the title's own logo. It holds still. */
 @Composable
 private fun TvHero(card: MediaCard, detail: MediaDetail?, actions: BrowseActions, height: Dp, first: FocusRequester) {
     val style = LocalWatchStyle.current
-    Box(Modifier.padding(horizontal = Edge).fillMaxWidth().height(height).clip(RoundedCornerShape(12.dp)).background(style.surface).focusGroup()) {
+    Box(Modifier.fillMaxWidth().height(height).focusGroup()) {
         AsyncImage(detail?.backdropUrl ?: card.backdropUrl ?: card.posterUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
-        // Just enough shade behind the words.
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color.Black.copy(alpha = 0.75f), 0.6f to Color.Transparent)))
-        Column(Modifier.align(Alignment.BottomStart).padding(24.dp).fillMaxWidth(0.5f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(card.title, color = Color.White, fontSize = 32.sp, lineHeight = 36.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to style.bg.copy(alpha = 0.94f), 0.35f to style.bg.copy(alpha = 0.6f), 0.65f to Color.Transparent)))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.6f to Color.Transparent, 1f to style.bg)))
+        Column(Modifier.align(Alignment.BottomStart).padding(start = 24.dp, bottom = 14.dp).fillMaxWidth(0.46f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            TitleArt(card.title, detail?.logoUrl, 84.dp, 300.dp, 34.sp, pending = detail == null)
             Facts(card, detail)
+            val overview = detail?.overview?.takeIf { it.isNotBlank() } ?: card.overview
+            if (overview.isNotBlank()) Text(overview, color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp, lineHeight = 17.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
             Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Pill("Play", { actions.play(card) }, Modifier.focusRequester(first), Icons.Rounded.PlayArrow, solid = true, focus = "hero-play")
                 Pill("More info", { actions.open(card) }, icon = Icons.Rounded.Info, glass = true, focus = "hero-info")
@@ -282,7 +299,7 @@ private fun UprightHero(items: List<ShelfItem>, index: Int, select: (Int) -> Uni
         }
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.4f to Color.Transparent, 0.75f to Color.Black.copy(alpha = 0.72f), 1f to Color.Black.copy(alpha = 0.95f))))
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            Text(card.title, color = Color.White, fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+            TitleArt(card.title, detail?.logoUrl, 72.dp, 260.dp, 26.sp, centered = true, pending = detail == null)
             Facts(card, detail)
             Row(Modifier.padding(top = 3.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Pill("Play", { actions.play(card) }, icon = Icons.Rounded.PlayArrow, solid = true)
@@ -320,8 +337,10 @@ private fun CardRow(shelf: Shelf, state: WatchUiState, actions: BrowseActions, c
     val scope = rememberCoroutineScope()
     // What an opened card says under itself needs room, so rows don't jump as cards open and close.
     Box(Modifier.fillMaxWidth().hoverable(hover)) {
-        LazyRow(Modifier.focusGroup(), row, contentPadding = PaddingValues(horizontal = Edge), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(shelf.items, key = { "${it.card.kind.api}-${it.card.id}" }) { item -> ExpandingCard(shelf.id, item, state, actions, cardW) }
+        PinnedRow(style.tv, Edge) {
+            LazyRow(Modifier.focusGroup(), row, contentPadding = PaddingValues(horizontal = Edge), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(shelf.items, key = { "${it.card.kind.api}-${it.card.id}" }) { item -> ExpandingCard(shelf.id, item, state, actions, cardW) }
+            }
         }
         if (!style.tv && hovered) {
             fun page(dir: Int) = scope.launch { row.animateScrollToItem((row.firstVisibleItemIndex + dir * (row.layoutInfo.visibleItemsInfo.size - 1).coerceAtLeast(1)).coerceAtLeast(0)) }
@@ -352,14 +371,14 @@ private fun ExpandingCard(rowId: String, item: ShelfItem, state: WatchUiState, a
     val compact = LocalCompact.current
     LaunchedEffect(hovered, focused) {
         if (compact || (!hovered && !focused)) { expanded = false; return@LaunchedEffect }
-        delay(if (focused) 220L else 350L)
+        delay(if (style.tv) 550L else if (focused) 220L else 350L)
         expanded = true
         delay(320) // once it has widened, keep all of it on screen
         into.bringIntoView()
     }
     val detail by produceState<MediaDetail?>(null, expanded, card.id) { if (expanded && value == null) value = actions.peek(card) }
     val cardH = cardW * 1.5f
-    val width by animateDpAsState(if (expanded) cardH * (16f / 9f) else cardW, tween(280), label = "card")
+    val width by animateDpAsState(if (expanded) cardH * (16f / 9f) else cardW, if (style.tv && !expanded) snap() else tween(280), label = "card")
     val shape = RoundedCornerShape(8.dp)
 
     Column(Modifier.width(width).bringIntoViewRequester(into).hoverable(hover)) {
@@ -376,8 +395,8 @@ private fun ExpandingCard(rowId: String, item: ShelfItem, state: WatchUiState, a
             if (item.inLibrary) LibraryBadge(Modifier.align(Alignment.TopStart).padding(6.dp))
             if (expanded || item.progress != null || item.label != null) {
                 Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.92f)))).padding(start = 9.dp, end = 9.dp, top = 24.dp, bottom = 9.dp)) {
-                    if (expanded) Text(card.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    item.label?.let { Text("$it · ${card.title}", color = Color.White.copy(alpha = 0.85f), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    if (expanded) TitleArt(card.title, detail?.logoUrl, 38.dp, 150.dp, 15.sp, pending = detail == null)
+                    item.label?.let { Text(if (expanded) it else "$it · ${card.title}", color = Color.White.copy(alpha = 0.85f), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     item.progress?.let {
                         Box(Modifier.padding(top = 5.dp).fillMaxWidth().height(3.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.3f))) {
                             Box(Modifier.fillMaxWidth(it).fillMaxHeight().background(style.accent))
