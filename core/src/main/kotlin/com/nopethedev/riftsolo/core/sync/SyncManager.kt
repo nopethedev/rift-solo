@@ -60,12 +60,29 @@ class SyncManager(
     }
 
     /** Your own Rift's profiles, as they are now. Forgets whose songs these were if that profile is gone. */
-    suspend fun serverProfiles(): List<ServerProfile> {
-        val token = accounts.account.value.token ?: return emptyList()
-        val all = server.profiles(token)
-        accounts.update { a -> if (all.isNotEmpty() && all.none { it.id == a.musicProfileId }) a.copy(musicProfileId = null) else a }
-        return all
+    suspend fun serverProfiles(): RiftServer.Profiles {
+        val token = accounts.account.value.token ?: return RiftServer.Profiles(emptyList(), null)
+        val list = server.profileList(token)
+        val all = list.all
+        accounts.update { a ->
+            val mine = all.firstOrNull { it.id == a.profileId } // renamed, here or on the website
+            a.copy(
+                musicProfileId = a.musicProfileId?.takeIf { id -> all.isEmpty() || all.any { it.id == id } },
+                profileName = mine?.name ?: a.profileName, isKids = mine?.isKids ?: a.isKids,
+            )
+        }
+        return list
     }
+
+    suspend fun addProfile(name: String, avatar: String) = server.createProfile(token(), name.trim(), avatar)
+    suspend fun editProfile(id: String, name: String, avatar: String, pin: String?) = server.editProfile(token(), id, name.trim(), avatar, pin)
+
+    /** The one in use stays: the app would be left without a profile. */
+    suspend fun removeProfile(id: String, pin: String?) {
+        if (id != accounts.account.value.profileId) server.deleteProfile(token(), id, pin)
+    }
+
+    private fun token() = accounts.account.value.token ?: throw ServerException("Sign in first")
 
     suspend fun signOut() {
         val token = accounts.account.value.token

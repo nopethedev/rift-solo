@@ -85,6 +85,28 @@ class RiftServer(
     suspend fun profiles(token: String): List<ServerProfile> =
         call("GET", "v1/me", token = token)["profiles"]?.let { json.decodeFromJsonElement(kotlinx.serialization.builtins.ListSerializer(ServerProfile.serializer()), it) }.orEmpty()
 
+    /** The profiles and how many there can be; [max] is null on a Rift too old to change them from an app. */
+    data class Profiles(val all: List<ServerProfile>, val max: Int?)
+
+    suspend fun profileList(token: String): Profiles {
+        val o = call("GET", "v1/me", token = token)
+        val all = o["profiles"]?.let { json.decodeFromJsonElement(kotlinx.serialization.builtins.ListSerializer(ServerProfile.serializer()), it) }.orEmpty()
+        return Profiles(all, (o["maxProfiles"] as? JsonPrimitive)?.content?.toIntOrNull())
+    }
+
+    suspend fun createProfile(token: String, name: String, avatar: String) {
+        call("POST", "v1/profiles", buildJsonObject { put("name", name); put("avatar", avatar) }, token)
+    }
+
+    /** [pin] is needed when the profile has one. */
+    suspend fun editProfile(token: String, id: String, name: String, avatar: String, pin: String? = null) {
+        call("PATCH", "v1/profiles/${enc(id)}", buildJsonObject { put("name", name); put("avatar", avatar); if (!pin.isNullOrEmpty()) put("currentPin", pin) }, token)
+    }
+
+    suspend fun deleteProfile(token: String, id: String, pin: String? = null) {
+        call("DELETE", "v1/profiles/${enc(id)}" + if (pin.isNullOrEmpty()) "" else "?pin=${enc(pin)}", token = token)
+    }
+
     /** A server-relative path (playback links) as a full address. */
     fun absolute(path: String) = baseUrl().trim().trimEnd('/') + path
 

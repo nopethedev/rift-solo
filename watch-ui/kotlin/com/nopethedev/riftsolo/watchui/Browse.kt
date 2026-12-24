@@ -395,7 +395,7 @@ private fun ExpandingCard(rowId: String, item: ShelfItem, state: WatchUiState, a
             if (item.inLibrary) LibraryBadge(Modifier.align(Alignment.TopStart).padding(6.dp))
             if (expanded || item.progress != null || item.label != null) {
                 Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.92f)))).padding(start = 9.dp, end = 9.dp, top = 24.dp, bottom = 9.dp)) {
-                    if (expanded) TitleArt(card.title, detail?.logoUrl, 38.dp, 150.dp, 15.sp, pending = detail == null)
+                    if (expanded) TitleArt(card.title, detail?.logoUrl, cardH * 0.38f, cardH * 1.3f, 18.sp, Modifier.padding(bottom = 4.dp), pending = detail == null)
                     item.label?.let { Text(if (expanded) it else "$it · ${card.title}", color = Color.White.copy(alpha = 0.85f), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     item.progress?.let {
                         Box(Modifier.padding(top = 5.dp).fillMaxWidth().height(3.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.3f))) {

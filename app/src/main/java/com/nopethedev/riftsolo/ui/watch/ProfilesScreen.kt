@@ -75,11 +75,13 @@ data class ProfilesUi(
     val profiles: List<WatchProfileUi> = emptyList(),
     val current: String? = null,
     val currentName: String? = null,
-    /** From your own Rift: added and edited on its website. */
+    /** From your own Rift. */
     val fromServer: Boolean = false,
     /** Signed in but no profile chosen yet: one has to be. */
     val mustPick: Boolean = false,
     val canAdd: Boolean = false,
+    /** False for a Rift too old to change profiles from here. */
+    val canEdit: Boolean = false,
     val dismissable: Boolean = true,
     val loading: Boolean = false,
     val busy: Boolean = false,
@@ -91,8 +93,9 @@ data class ProfilesUi(
 class ProfilesActions(
     val pick: (id: String, pin: String?) -> Unit = { _, _ -> },
     val add: (name: String, avatar: String) -> Unit = { _, _ -> },
-    val edit: (id: String, name: String, avatar: String) -> Unit = { _, _, _ -> },
-    val remove: (id: String) -> Unit = {},
+    /** [pin] is the profile's own, when it has one. */
+    val edit: (id: String, name: String, avatar: String, pin: String?) -> Unit = { _, _, _, _ -> },
+    val remove: (id: String, pin: String?) -> Unit = { _, _ -> },
     val retry: () -> Unit = {},
     val close: () -> Unit = {},
     val settings: () -> Unit = {},
@@ -100,6 +103,7 @@ class ProfilesActions(
 )
 
 private const val NEW = ""
+private val WEB_ICONS = setOf("smile", "ghost", "rocket", "cat", "bot", "crown", "flame", "gamepad", "heart", "star")
 
 /** "Who's watching?", full screen, as on Netflix; used on TVs at launch and from the avatar in Watch. */
 @Composable
@@ -108,6 +112,8 @@ fun ProfilesScreen(ui: ProfilesUi, actions: ProfilesActions) {
     /** The profile being edited; [NEW] for a new one. */
     var editing by remember { mutableStateOf<String?>(null) }
     var locked by remember { mutableStateOf<WatchProfileUi?>(null) }
+    /** The PIN typed to edit a locked profile; the server checks it when the change is saved. */
+    var editPin by remember { mutableStateOf<String?>(null) }
     BackHandler(ui.dismissable) { actions.close() }
     BackHandler(managing && editing == null) { managing = false }
     BackHandler(editing != null) { editing = null }
@@ -118,14 +124,18 @@ fun ProfilesScreen(ui: ProfilesUi, actions: ProfilesActions) {
             val pinFor = locked
             val editId = editing
             when {
-                pinFor != null -> PinPad(pinFor, ui.busy, ui.error, onPin = { actions.pick(pinFor.id, it) }, onCancel = { locked = null })
+                pinFor != null -> PinPad(pinFor, ui.busy, ui.error, onPin = {
+                    if (managing) { editPin = it; editing = pinFor.id; locked = null } else actions.pick(pinFor.id, it)
+                }, onCancel = { locked = null })
                 editId != null -> Editor(
                     ui.profiles.firstOrNull { it.id == editId },
-                    onSave = { name, avatar -> if (editId == NEW) actions.add(name, avatar) else actions.edit(editId, name, avatar); editing = null },
-                    onDelete = { actions.remove(editId); editing = null },
+                    onSave = { name, avatar -> if (editId == NEW) actions.add(name, avatar) else actions.edit(editId, name, avatar, editPin); editing = null },
+                    onDelete = { actions.remove(editId, editPin); editing = null },
                     onCancel = { editing = null },
+                    // Rift's website only draws these.
+                    icons = if (ui.fromServer) AVATAR_ICONS.keys.filter { it in WEB_ICONS } else AVATAR_ICONS.keys.toList(),
                 )
-                else -> Tiles(ui, actions, managing, onManage = { managing = !managing }, onEdit = { editing = it }, onLocked = { locked = it })
+                else -> Tiles(ui, actions, managing, onManage = { managing = !managing }, onEdit = { editPin = null; editing = it }, onLocked = { locked = it })
             }
         }
     }
@@ -153,8 +163,8 @@ private fun Tiles(ui: ProfilesUi, actions: ProfilesActions, managing: Boolean, o
         ui.profiles.forEach { p ->
             Tile(tile, p.name, if (p.id == first) Modifier.focusRequester(start) else Modifier, label = if (p.kids) "Kids · music only" else null, enabled = !ui.busy, onClick = {
                 when {
-                    managing -> onEdit(p.id)
                     p.locked -> onLocked(p)
+                    managing -> onEdit(p.id)
                     else -> actions.pick(p.id, null)
                 }
             }) {
@@ -172,14 +182,14 @@ private fun Tiles(ui: ProfilesUi, actions: ProfilesActions, managing: Boolean, o
     Spacer(Modifier.height(28.dp))
     if (ui.busy) { Spinner(Modifier.size(24.dp)); Spacer(Modifier.height(12.dp)) }
     ui.error?.let { Text(it, color = Rift.Danger, fontSize = 14.sp, textAlign = TextAlign.Center); Spacer(Modifier.height(12.dp)) }
-    if (ui.fromServer) { Text("Add or change profiles on your Rift's website.", color = Rift.Muted, fontSize = 12.sp, textAlign = TextAlign.Center); Spacer(Modifier.height(16.dp)) }
+    if (ui.fromServer && !ui.canEdit && !ui.loading && ui.error == null) { Text("Update your Rift to add or change profiles here.", color = Rift.Muted, fontSize = 12.sp, textAlign = TextAlign.Center); Spacer(Modifier.height(16.dp)) }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (ui.fromServer && ui.error != null) {
             Action("Try again", actions.retry)
             // The server is away: carry on as before rather than being stuck here.
             if (ui.profiles.isEmpty() && !ui.mustPick) Action("Continue as ${ui.currentName ?: "before"}", actions.close)
         }
-        if (!ui.fromServer) Action(if (managing) "Done" else "Manage profiles", onManage)
+        if (ui.canEdit) Action(if (managing) "Done" else "Manage profiles", onManage)
         if (ui.mustPick) Action("Sign out", actions.signOut) else Action("Settings", actions.settings)
     }
 }
@@ -258,10 +268,10 @@ private fun PinPad(profile: WatchProfileUi, busy: Boolean, error: String?, onPin
     Action("Back", onCancel)
 }
 
-/** Name and picture of a profile kept on this device. [profile] is null for a new one. */
+/** Name and picture of a profile. [profile] is null for a new one. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Editor(profile: WatchProfileUi?, onSave: (String, String) -> Unit, onDelete: () -> Unit, onCancel: () -> Unit) {
+private fun Editor(profile: WatchProfileUi?, onSave: (String, String) -> Unit, onDelete: () -> Unit, onCancel: () -> Unit, icons: List<String>) {
     val tv = LocalIsTv.current
     var name by remember { mutableStateOf(profile?.name.orEmpty()) }
     val parts = (profile?.avatar ?: "star:rose").split(":")
@@ -275,7 +285,7 @@ private fun Editor(profile: WatchProfileUi?, onSave: (String, String) -> Unit, o
     val pictures: @Composable () -> Unit = {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             FlowRow(Modifier.widthIn(max = if (tv) 260.dp else 360.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                AVATAR_ICONS.keys.forEach { k ->
+                icons.forEach { k ->
                     Box(Modifier.tvFocus(RoundedCornerShape(12.dp)).clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = k) { icon = k }.alphaUnless(k == icon)) { Avatar("$k:$color", 40.dp) }
                 }
             }

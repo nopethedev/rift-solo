@@ -99,6 +99,7 @@ fun ProfileView(app: DesktopState) {
                     }, color = if (account.lastError != null) Rift.Danger else Rift.Muted)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         TextButton({ scope.launch { app.sync.sync() } }) { Text("Sync now") }
+                        if (account.ownServer) TextButton(app::openProfiles) { Text("Profiles") }
                         TextButton({ scope.launch { app.sync.signOut() } }) { Text("Sign out") }
                         if (!account.ownServer) TextButton({ scope.launch { runCatching { app.sync.deleteAccount() } } }) { Text("Delete account", color = Rift.Danger) }
                     }

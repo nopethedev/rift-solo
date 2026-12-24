@@ -359,6 +359,29 @@ class DesktopState(dataDir: File = AppDirs.data, vidrift: VidriftClient = Vidrif
         }
     }
 
+    /** Your own Rift's profiles, for the dialog that manages them; null until it's opened. */
+    val managed = MutableStateFlow<RiftServer.Profiles?>(null)
+
+    fun openProfiles() {
+        profilePick.value = AuthState()
+        managed.value = RiftServer.Profiles(emptyList(), null)
+        changeProfiles {}
+    }
+
+    /** A change on the server, then the profiles as they are now. */
+    fun changeProfiles(change: suspend () -> Unit) {
+        if (profilePick.value.busy) return
+        profilePick.value = AuthState(busy = true)
+        scope.launch {
+            try {
+                change()
+                val now = sync.serverProfiles()
+                if (managed.value != null) managed.value = now
+                profilePick.value = AuthState()
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { profilePick.value = AuthState(error = e.message ?: "Couldn't reach the server") }
+        }
+    }
+
     fun updateSettings(block: (Settings) -> Settings) = settingsStore.update(block)
 
     // ---- session: last queue and window, kept between restarts ----

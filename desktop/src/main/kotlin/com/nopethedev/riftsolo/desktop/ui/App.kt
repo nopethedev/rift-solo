@@ -187,6 +187,7 @@ fun App(app: DesktopState) {
         if (importing) ImportDialog(app) { importing = false }
         if (auth.open) AuthDialog(app)
         ProfilePickerDialog(app)
+        ProfilesDialog(app)
         if (!settings.onboarded) WelcomeDialog(app)
     }
 }
